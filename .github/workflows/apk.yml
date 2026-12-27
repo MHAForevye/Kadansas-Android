@@ -50,23 +50,78 @@ jobs:
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+        shell: bash
         run: |
-          set -euo pipefail
+          set -Eeuo pipefail
+
+          # Text dosyalarından kopyalanan Secret'ların sonundaki CR/LF karakterlerini temizle.
+          KEYSTORE_B64="$(printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]')"
+          KEY_ALIAS="$(printf '%s' "$KEY_ALIAS" | tr -d '\r\n')"
+          KEY_PASSWORD="$(printf '%s' "$KEY_PASSWORD" | tr -d '\r\n')"
+          STORE_PASSWORD="$(printf '%s' "$STORE_PASSWORD" | tr -d '\r\n')"
+
+          missing=0
           for name in KEYSTORE_B64 KEY_ALIAS KEY_PASSWORD STORE_PASSWORD; do
-            if [ -z "${!name}" ]; then
-              echo "Eksik GitHub Secret: ANDROID_$(case "$name" in KEYSTORE_B64) echo KEYSTORE_BASE64;; KEY_ALIAS) echo KEY_ALIAS;; KEY_PASSWORD) echo KEY_PASSWORD;; STORE_PASSWORD) echo STORE_PASSWORD;; esac)"
-              exit 1
+            if [[ -z "${!name}" ]]; then
+              case "$name" in
+                KEYSTORE_B64) secret_name='ANDROID_KEYSTORE_BASE64' ;;
+                KEY_ALIAS) secret_name='ANDROID_KEY_ALIAS' ;;
+                KEY_PASSWORD) secret_name='ANDROID_KEY_PASSWORD' ;;
+                STORE_PASSWORD) secret_name='ANDROID_STORE_PASSWORD' ;;
+              esac
+              echo "::error::GitHub Secret boş veya tanımlı değil: ${secret_name}"
+              missing=1
             fi
           done
+          if [[ "$missing" -ne 0 ]]; then
+            exit 1
+          fi
+
           mkdir -p android/app
-          printf '%s' "$KEYSTORE_B64" | base64 --decode > android/app/kadansas-release.jks
-          keytool -list -keystore android/app/kadansas-release.jks -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
-          cat > android/key.properties <<EOF
-          storePassword=$STORE_PASSWORD
-          keyPassword=$KEY_PASSWORD
-          keyAlias=$KEY_ALIAS
-          storeFile=app/kadansas-release.jks
-          EOF
+          KEYSTORE_FILE="android/app/kadansas-release.jks"
+
+          echo 'Base64 imza dosyası çözülüyor...'
+          if ! printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KEYSTORE_FILE"; then
+            echo '::error::ANDROID_KEYSTORE_BASE64 geçerli Base64 değil. Secret değerini dosyanın içeriğinden, başında/sonunda ek karakter olmadan yeniden kopyala.'
+            exit 1
+          fi
+          if [[ ! -s "$KEYSTORE_FILE" ]]; then
+            echo '::error::Base64 çözme işlemi boş bir JKS dosyası üretti.'
+            exit 1
+          fi
+
+          echo 'Keystore ve alias doğrulanıyor...'
+          if ! keytool -list -keystore "$KEYSTORE_FILE" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS"; then
+            echo '::error::JKS dosyası açılamadı. Keystore dosyasını, ANDROID_KEYSTORE_BASE64 değerini, ANDROID_STORE_PASSWORD ve ANDROID_KEY_ALIAS değerlerini kontrol et.'
+            exit 1
+          fi
+
+          echo 'Özel anahtar parolası doğrulanıyor...'
+          CHECK_KEYSTORE="${RUNNER_TEMP}/kadansas-keystore-check.jks"
+          cp "$KEYSTORE_FILE" "$CHECK_KEYSTORE"
+          TEMP_KEY_PASSWORD="$(openssl rand -hex 24)"
+          if ! keytool -keypasswd \
+            -keystore "$CHECK_KEYSTORE" \
+            -storepass "$STORE_PASSWORD" \
+            -keypass "$KEY_PASSWORD" \
+            -new "$TEMP_KEY_PASSWORD" \
+            -alias "$KEY_ALIAS"; then
+            rm -f "$CHECK_KEYSTORE"
+            echo '::error::ANDROID_KEY_PASSWORD bu alias için doğru değil. GitHub Secret değerini tekrar kontrol et.'
+            exit 1
+          fi
+          rm -f "$CHECK_KEYSTORE"
+          unset TEMP_KEY_PASSWORD
+
+          # printf kullanımı, şifrelerdeki özel karakterlerin dosyaya aynen yazılmasını sağlar.
+          {
+            printf 'storePassword=%s\n' "$STORE_PASSWORD"
+            printf 'keyPassword=%s\n' "$KEY_PASSWORD"
+            printf 'keyAlias=%s\n' "$KEY_ALIAS"
+            printf 'storeFile=app/kadansas-release.jks\n'
+          } > android/key.properties
+
+          echo 'Kalıcı Android imza anahtarı başarıyla doğrulandı.'
 
       - name: Bağımlılıkları yükle
         run: flutter pub get
