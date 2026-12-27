@@ -1,0 +1,234 @@
+import 'package:flutter/material.dart';
+
+import 'album/akis.dart';
+import 'album/album.dart';
+import 'core/depo.dart';
+import 'core/kadansas_ui.dart';
+import 'core/tema.dart';
+import 'group/grup.dart';
+import 'map/harita_ekrani.dart';
+import 'profil/profil.dart';
+import 'profil/tanitim.dart';
+import 'ride/surus_ekrani.dart';
+import 'routing/model.dart';
+import 'ride/sur_sekmesi.dart';
+import 'data/sunucu.dart';
+
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await depo.yukle();
+  bekleyenKonumSil(); // beklemeden
+  runApp(const Uygulama());
+}
+
+class Uygulama extends StatelessWidget {
+  const Uygulama({super.key});
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+        title: 'Kadansas',
+        debugShowCheckedModeBanner: false,
+        theme: ThemeData(
+          useMaterial3: true,
+          colorScheme: ColorScheme.fromSeed(
+            seedColor: mavi,
+            surface: kagit,
+            brightness: Brightness.light,
+          ).copyWith(
+            primary: mavi,
+            onPrimary: Colors.white,
+            secondary: amber,
+            onSecondary: asfalt,
+            surface: kagit,
+            onSurface: asfalt,
+            error: kirmizi,
+          ),
+          scaffoldBackgroundColor: kagit,
+          appBarTheme: const AppBarTheme(
+            backgroundColor: kagit,
+            foregroundColor: asfalt,
+            elevation: 0,
+            centerTitle: false,
+            titleTextStyle: TextStyle(
+              color: asfalt,
+              fontSize: 21,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          cardTheme: CardThemeData(
+            color: beyaz,
+            surfaceTintColor: Colors.transparent,
+            elevation: 0,
+            margin: const EdgeInsets.symmetric(vertical: 6),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+              side: const BorderSide(color: asfalt, width: 1.35),
+            ),
+          ),
+          navigationBarTheme: NavigationBarThemeData(
+            backgroundColor: beyaz,
+            surfaceTintColor: Colors.transparent,
+            indicatorColor: const Color(0xFFDCE8F6),
+            height: 72,
+            labelTextStyle: const WidgetStatePropertyAll(
+              TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: asfalt),
+            ),
+          ),
+          filledButtonTheme: FilledButtonThemeData(
+            style: FilledButton.styleFrom(
+              backgroundColor: mavi,
+              foregroundColor: Colors.white,
+              minimumSize: const Size.fromHeight(50),
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+              textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(26),
+                side: const BorderSide(color: asfalt, width: 1.5),
+              ),
+            ),
+          ),
+          outlinedButtonTheme: OutlinedButtonThemeData(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: asfalt,
+              side: const BorderSide(color: asfalt, width: 1.4),
+              backgroundColor: amber,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+              textStyle: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+          ),
+          inputDecorationTheme: InputDecorationTheme(
+            filled: true,
+            fillColor: beyaz,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: const BorderSide(color: asfalt, width: 1.35),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: const BorderSide(color: asfalt, width: 1.2),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: const BorderSide(color: mavi, width: 2.2),
+            ),
+          ),
+          dividerTheme: DividerThemeData(color: asfalt.withOpacity(.15)),
+          snackBarTheme: SnackBarThemeData(
+            backgroundColor: maviKoyu,
+            contentTextStyle: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            behavior: SnackBarBehavior.floating,
+          ),
+        ),
+        home: depo.tanitimBitti ? const Ana() : const Tanitim(),
+      );
+}
+
+class Ana extends StatefulWidget {
+  const Ana({super.key});
+  @override
+  State<Ana> createState() => _AnaState();
+}
+
+class _AnaState extends State<Ana> {
+  int secili = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await _yarimSurusuSor();
+      if (sunucu.hazir && sunucu.hesapEpostasi != null &&
+          depo.oku('yenileme') != null) {
+        try { await sunucu.surusYedekleriniEsitle(); } catch (_) {}
+      }
+    });
+  }
+
+  Future<void> _yarimSurusuSor() async {
+    final data = await depo.aktifSurusOku();
+    if (!mounted || data == null) return;
+    final bas = DateTime.tryParse('${data['baslangic'] ?? ''}');
+    if (bas == null || DateTime.now().difference(bas).inHours > 24) {
+      await depo.aktifSurusSil(); return;
+    }
+    final devam = await showDialog<bool>(context: context, barrierDismissible: false,
+      builder: (c) => AlertDialog(
+        title: const Text('Yarım kalan sürüş bulundu'),
+        content: const Text('Son kaydedilen GPS izinden devam edilsin mi?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Sil')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Devam et')),
+        ],
+      ));
+    if (!mounted) return;
+    if (devam == true) {
+      final routeData = data['rota'];
+      final route = routeData is Map ? Rota.fromJson(routeData) : null;
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => SurusEkrani(rota: route, devam: data)));
+    } else { await depo.aktifSurusSil(); }
+  }
+  static const sekmeler = [
+    ('Harita', 'map'),
+    ('Akış', 'friends'),
+    ('SÜR', 'bicycle'),
+    ('Albüm', 'album'),
+    ('Profil', 'settings'),
+  ];
+  static const sayfalar = <Widget>[
+    HaritaEkrani(),
+    AkisSekmesi(),
+    SurSekmesi(),
+    AlbumSekmesi(),
+    ProfilSekmesi(),
+  ];
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: SafeArea(
+          child: IndexedStack(index: secili, children: [
+            for (var i = 0; i < sayfalar.length; i++)
+              i == 0 || i == secili ? sayfalar[i] : const SizedBox.shrink(),
+          ]),
+        ),
+        bottomNavigationBar: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 460),
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: beyaz,
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(color: asfalt, width: 1.8),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x1F171717),
+                        offset: Offset(0, 4),
+                        blurRadius: 0,
+                      ),
+                    ],
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: NavigationBar(
+                    selectedIndex: secili,
+                    onDestinationSelected: (i) => setState(() => secili = i),
+                    destinations: [
+                      for (final s in sekmeler)
+                        NavigationDestination(
+                          icon: KadansasIcon(s.$2, size: 25),
+                          selectedIcon: KadansasIcon(s.$2, size: 29),
+                          label: s.$1,
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+}

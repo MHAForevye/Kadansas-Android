@@ -1,0 +1,140 @@
+#!/usr/bin/env python3
+"""Generate/prepare Kadansas' Android platform folder after `flutter create`."""
+from pathlib import Path
+import re
+import shutil
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+RESOURCES = ROOT / 'android_res'
+ANDROID_RES = ROOT / 'android' / 'app' / 'src' / 'main' / 'res'
+MANIFEST = ROOT / 'android' / 'app' / 'src' / 'main' / 'AndroidManifest.xml'
+
+
+def fail(message: str) -> None:
+    print(f'HATA: {message}', file=sys.stderr)
+    raise SystemExit(1)
+
+
+def main() -> None:
+    if not RESOURCES.is_dir():
+        fail('android_res klasörü bulunamadı.')
+    if not MANIFEST.is_file():
+        fail('AndroidManifest.xml bulunamadı. Önce flutter create komutunu çalıştır.')
+
+    ANDROID_RES.mkdir(parents=True, exist_ok=True)
+    for source in RESOURCES.iterdir():
+        target = ANDROID_RES / source.name
+        if source.is_dir():
+            shutil.copytree(source, target, dirs_exist_ok=True)
+        else:
+            shutil.copy2(source, target)
+
+    text = MANIFEST.read_text(encoding='utf-8')
+    application = re.search(r'<application\b[^>]*>', text, flags=re.S)
+    if not application:
+        fail('Manifest içinde <application> etiketi bulunamadı.')
+
+    tag = application.group(0)
+    if re.search(r'android:label="[^"]*"', tag):
+        tag = re.sub(r'android:label="[^"]*"', 'android:label="Kadansas"', tag, count=1)
+    else:
+        tag = tag[:-1] + ' android:label="Kadansas">'
+    if re.search(r'android:allowBackup="[^"]*"', tag):
+        tag = re.sub(r'android:allowBackup="[^"]*"', 'android:allowBackup="false"', tag, count=1)
+    else:
+        tag = tag[:-1] + ' android:allowBackup="false">'
+    text = text[:application.start()] + tag + text[application.end():]
+
+    permissions = [
+        'INTERNET',
+        'ACCESS_FINE_LOCATION',
+        'ACCESS_COARSE_LOCATION',
+        'FOREGROUND_SERVICE',
+        'FOREGROUND_SERVICE_LOCATION',
+        'WAKE_LOCK',
+    ]
+    additions = []
+    for permission in permissions:
+        declaration = f'android:name="android.permission.{permission}"'
+        if declaration not in text:
+            additions.append(f'    <uses-permission {declaration}/>' )
+    if additions:
+        marker = re.search(r'<application\b', text)
+        if not marker:
+            fail('İzinleri eklemek için <application> etiketi bulunamadı.')
+        text = text[:marker.start()] + '\n'.join(additions) + '\n    ' + text[marker.start():]
+
+    if 'android.intent.action.TTS_SERVICE' not in text:
+        query = ('    <queries><intent><action '
+                 'android:name="android.intent.action.TTS_SERVICE"/>'
+                 '</intent></queries>\n')
+        text = text.replace('</manifest>', query + '</manifest>', 1)
+
+    MANIFEST.write_text(text, encoding='utf-8')
+
+    # Flutter'ın ürettiği Gradle dosyasına kalıcı release anahtarını bağla.
+    # key.properties yalnızca CI secret'larından build sırasında oluşturulur.
+    gradle_kts = ROOT / 'android' / 'app' / 'build.gradle.kts'
+    gradle_groovy = ROOT / 'android' / 'app' / 'build.gradle'
+    kotlin_signing = r'''
+// Kadansas: kalıcı imza anahtarı yoksa CI debug imzası ile test APK'sı üretir.
+val kadansasKeyFile = rootProject.file("key.properties")
+val kadansasProps = Properties()
+if (kadansasKeyFile.exists()) {
+    kadansasKeyFile.inputStream().use { kadansasProps.load(it) }
+}
+android {
+    signingConfigs {
+        if (kadansasKeyFile.exists()) {
+            create("kadansasRelease") {
+                keyAlias = kadansasProps.getProperty("keyAlias")
+                keyPassword = kadansasProps.getProperty("keyPassword")
+                storeFile = rootProject.file(kadansasProps.getProperty("storeFile"))
+                storePassword = kadansasProps.getProperty("storePassword")
+            }
+        }
+    }
+    buildTypes {
+        getByName("release") {
+            signingConfig = if (kadansasKeyFile.exists()) signingConfigs.getByName("kadansasRelease") else signingConfigs.getByName("debug")
+        }
+    }
+}
+'''
+    groovy_signing = '''
+// Kadansas release signing. A missing keystore falls back to debug signing.
+def kadansasKeyFile = rootProject.file("key.properties")
+def kadansasProps = new Properties()
+if (kadansasKeyFile.exists()) { kadansasKeyFile.withInputStream { kadansasProps.load(it) } }
+android {
+    signingConfigs {
+        if (kadansasKeyFile.exists()) {
+            kadansasRelease {
+                keyAlias kadansasProps['keyAlias']
+                keyPassword kadansasProps['keyPassword']
+                storeFile file(kadansasProps['storeFile'])
+                storePassword kadansasProps['storePassword']
+            }
+        }
+    }
+    buildTypes { release { signingConfig kadansasKeyFile.exists() ? signingConfigs.kadansasRelease : signingConfigs.debug } }
+}
+'''
+    for gradle_file, snippet in ((gradle_kts, kotlin_signing), (gradle_groovy, groovy_signing)):
+        if gradle_file.is_file():
+            gradle_text = gradle_file.read_text(encoding='utf-8')
+            # Gradle Kotlin/Groovy import'ları dosyanın başında olmalı; sonuna eklenmez.
+            if gradle_file.suffix == '.kts' and 'import java.util.Properties' not in gradle_text:
+                gradle_text = 'import java.util.Properties\n\n' + gradle_text
+            elif gradle_file.suffix == '.gradle' and 'import java.util.Properties' not in gradle_text:
+                gradle_text = 'import java.util.Properties\n\n' + gradle_text
+            if 'kadansasKeyFile' not in gradle_text:
+                gradle_text += snippet
+            gradle_file.write_text(gradle_text, encoding='utf-8')
+            break
+    print('Kadansas Android kaynakları, izinleri ve release imzası hazırlandı.')
+
+
+if __name__ == '__main__':
+    main()

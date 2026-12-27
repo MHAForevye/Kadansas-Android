@@ -1,0 +1,27 @@
+name: kadansas
+description: Kadansas bisiklet GPS, rota ve sürüş albümü
+publish_to: none
+version: 1.0.0+1
+environment:
+  sdk: ">=3.7.0 <4.0.0"
+dependencies:
+  flutter:
+    sdk: flutter
+  maplibre_gl: ^0.27.1
+  geolocator: ^14.0.2
+  flutter_tts: ^4.2.5
+  shared_preferences: ^2.5.0
+  path_provider: ^2.1.5
+  http: ^1.2.0
+  image_picker: ^1.1.2
+  image: ^4.5.0
+  url_launcher: ^6.3.1
+  share_plus: ^11.1.0
+# Yeni sürümü daha yeni Android araçları istiyor.
+dependency_overrides:
+  package_info_plus: ^8.3.1
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/ikon.png
+    - assets/icons/
