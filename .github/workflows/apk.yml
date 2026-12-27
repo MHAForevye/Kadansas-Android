@@ -39,7 +39,12 @@ jobs:
           PACKAGE_NAME: ${{ vars.ANDROID_PACKAGE_NAME }}
         run: |
           PACKAGE_NAME="${PACKAGE_NAME:-io.github.kadansas.app}"
+          # flutter create, depoda yoksa örnek bir test/widget_test.dart üretir.
+          # Bu dosya MyApp sınıfını arar ve testleri bozar; yalnızca üretilen dosyayı sil.
+          HAD_WIDGET_TEST=false
+          if [ -f test/widget_test.dart ]; then HAD_WIDGET_TEST=true; fi
           flutter create --platforms=android --org "${PACKAGE_NAME%.*}" --project-name "${PACKAGE_NAME##*.}" .
+          if [ "$HAD_WIDGET_TEST" = false ]; then rm -f test/widget_test.dart; fi
 
       - name: Uygulama simgesi, adı ve izinleri
         run: python3 tool/prepare_android.py
