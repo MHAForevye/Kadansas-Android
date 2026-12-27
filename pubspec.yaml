@@ -18,6 +18,10 @@ dependencies:
   url_launcher: ^6.3.1
   share_plus: ^11.1.0
 # Yeni sürümü daha yeni Android araçları istiyor.
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
 dependency_overrides:
   package_info_plus: ^8.3.1
 flutter:
