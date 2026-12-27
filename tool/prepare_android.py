@@ -9,11 +9,40 @@ ROOT = Path(__file__).resolve().parents[1]
 RESOURCES = ROOT / 'android_res'
 ANDROID_RES = ROOT / 'android' / 'app' / 'src' / 'main' / 'res'
 MANIFEST = ROOT / 'android' / 'app' / 'src' / 'main' / 'AndroidManifest.xml'
+KOTLIN_VERSION = '2.4.10'
 
 
 def fail(message: str) -> None:
     print(f'HATA: {message}', file=sys.stderr)
     raise SystemExit(1)
+
+
+def upgrade_kotlin() -> None:
+    """maplibre_gl için Kotlin sürümünü yükselt ve eski kotlinOptions yazımını değiştir."""
+    settings = ROOT / 'android' / 'settings.gradle.kts'
+    app_gradle = ROOT / 'android' / 'app' / 'build.gradle.kts'
+    if not settings.is_file() or not app_gradle.is_file():
+        fail('Gradle dosyaları (.kts) bulunamadı.')
+
+    text, count = re.subn(
+        r'(id\("org\.jetbrains\.kotlin\.android"\)\s+version\s+")[^"]+(")',
+        rf'\g<1>{KOTLIN_VERSION}\g<2>',
+        settings.read_text(encoding='utf-8'),
+    )
+    if count != 1:
+        fail('settings.gradle.kts içinde Kotlin sürüm satırı bulunamadı.')
+    settings.write_text(text, encoding='utf-8')
+
+    # Yeni Kotlin, .kts dosyalarında kotlinOptions kullanımını hata sayıyor.
+    text = app_gradle.read_text(encoding='utf-8')
+    text = re.sub(r'\n[ \t]*kotlinOptions\s*\{[^{}]*\}[ \t]*\n', '\n', text)
+    if 'compilerOptions' not in text:
+        text += ('\nkotlin {\n'
+                 '    compilerOptions {\n'
+                 '        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11\n'
+                 '    }\n'
+                 '}\n')
+    app_gradle.write_text(text, encoding='utf-8')
 
 
 def main() -> None:
@@ -133,6 +162,7 @@ android {
                 gradle_text += snippet
             gradle_file.write_text(gradle_text, encoding='utf-8')
             break
+    upgrade_kotlin()
     print('Kadansas Android kaynakları, izinleri ve release imzası hazırlandı.')
 
 
