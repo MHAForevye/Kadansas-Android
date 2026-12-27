@@ -277,6 +277,7 @@ class _SurusEkraniState extends State<SurusEkrani> {
           child: ListTile(
             title: const Text('Köprüsüz yol yok'),
             trailing: FilledButton(
+                style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
                 onPressed: m.kopruluKabul,
                 child: const Text('Köprülü göster')),
           ),

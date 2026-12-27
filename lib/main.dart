@@ -197,6 +197,9 @@ class _AnaState extends State<Ana> {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
             child: Center(
+              // Bu olmazsa Center tüm ekran yüksekliğini kaplar ve
+              // sayfalara (haritaya) hiç yer kalmaz.
+              heightFactor: 1,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 460),
                 child: Container(
@@ -212,18 +215,20 @@ class _AnaState extends State<Ana> {
                       ),
                     ],
                   ),
-                  clipBehavior: Clip.antiAlias,
-                  child: NavigationBar(
-                    selectedIndex: secili,
-                    onDestinationSelected: (i) => setState(() => secili = i),
-                    destinations: [
-                      for (final s in sekmeler)
-                        NavigationDestination(
-                          icon: KadansasIcon(s.$2, size: 25),
-                          selectedIcon: KadansasIcon(s.$2, size: 29),
-                          label: s.$1,
-                        ),
-                    ],
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(22),
+                    child: NavigationBar(
+                      selectedIndex: secili,
+                      onDestinationSelected: (i) => setState(() => secili = i),
+                      destinations: [
+                        for (final s in sekmeler)
+                          NavigationDestination(
+                            icon: KadansasIcon(s.$2, size: 25),
+                            selectedIcon: KadansasIcon(s.$2, size: 29),
+                            label: s.$1,
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ),
