@@ -86,7 +86,7 @@ object Yerel {
         listOf(R.id.zaman, R.id.bar, R.id.buton).forEach { v.setViewVisibility(it, View.GONE) }
         fun buton(s: String) = yaz(R.id.buton, s)
         val a = aktif(c)
-        val sonSurus = gecmis(c).firstOrNull()?.let { "Son: %.1f km · %s".format(it.optDouble("mesafe", 0.0) / 1000, sure(it.optLong("sure_s"))) } ?: "İlk sürüşünü kaydet"
+        val sonSurus = gecmis(c).maxByOrNull { it.optString("baslangic") }?.let { "Son: %.1f km · %s".format(it.optDouble("mesafe", 0.0) / 1000, sure(it.optLong("sure_s"))) } ?: "İlk sürüşünü kaydet"
         var baslik = ""; var buyuk = ""; var ayrinti = ""; var hedef = "ana"
         when (tur) {
             0 -> {
@@ -96,7 +96,7 @@ object Yerel {
             1 -> if (a == null) { baslik = "Aktif sürüş yok"; ayrinti = sonSurus } else {
                 val durdu = a.optBoolean("duraklatildi")
                 val bitis = if (durdu) zaman(a.optString("duraklatma_basladi")) else System.currentTimeMillis()
-                val gecen = (bitis - zaman(a.optString("baslangic")) - a.optLong("duraklanan_ms")).coerceAtLeast(0)
+                val gecen = (bitis - zaman(a.optString("baslangic")) - a.optLong("duraklanan_ms") - a.optLong("kapali_ms")).coerceAtLeast(0)
                 val son = dosya(c).lastModified()
                 val bayat = !durdu && System.currentTimeMillis() - son > 120_000
                 val km = a.optDouble("mesafe", 0.0) / 1000
@@ -104,7 +104,7 @@ object Yerel {
                 buyuk = "%.1f km".format(km)
                 v.setViewVisibility(R.id.zaman, View.VISIBLE)
                 v.setChronometer(R.id.zaman, SystemClock.elapsedRealtime() - gecen, null, !durdu && !bayat)
-                ayrinti = "Ort. %.1f km/s · %s".format(if (gecen > 0) km * 3_600_000 / gecen else 0.0, bicim("HH:mm", son))
+                ayrinti = "Ort. %.1f km/sa · %s".format(if (gecen > 0) km * 3_600_000 / gecen else 0.0, bicim("HH:mm", son))
                 hedef = "sur"; buton("Sürüş ekranı")
             }
             2 -> {
