@@ -6,6 +6,12 @@ import 'package:http/http.dart' as http;
 import '../core/depo.dart';
 import '../core/tema.dart';
 
+/// Saklı oturum artık yenilenemiyor.
+class OturumHatasi extends Hata {
+  const OturumHatasi()
+      : super('Oturum yenilenemedi. Profil bölümünden e-posta hesabınla yeniden giriş yap.');
+}
+
 /// Supabase'e doğrudan REST ile bağlanır. Adres ve anahtar derleme sırasında
 /// verilir; verilmezse uygulama sunucusuz çalışır.
 class Sunucu {
@@ -29,16 +35,33 @@ class Sunucu {
     _acilis = null;
   }
 
-  Future<void> oturum() {
+  /// [yeniAcabilir] false ise süresi geçmiş anonim oturumun yerine yenisi
+  /// açılmaz (hesap silerken boş bir hesabı silip "silindi" dememek için).
+  Future<void> oturum({bool yeniAcabilir = true}) {
     if (!hazir) {
       return Future.error(const Hata('Sunucu henüz ayarlanmadı.'));
     }
     final simdi = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     if (_erisim != null && simdi < _bitis - 60) return Future.value();
-    return _acilis ??= _ac().whenComplete(() => _acilis = null);
+    return _acilis ??= _ac(yeniAcabilir).whenComplete(() => _acilis = null);
   }
 
-  Future<void> _ac() async {
+  /// Sunucu yenileme anahtarını kesin olarak reddetti mi?
+  bool _oturumGecersiz(http.Response r) {
+    if (![400, 401, 403, 404].contains(r.statusCode)) return false;
+    final govde = utf8.decode(r.bodyBytes, allowMalformed: true).toLowerCase();
+    return const [
+      'refresh_token_not_found',
+      'refresh_token_already_used',
+      'session_not_found',
+      'session_expired',
+      'user_not_found',
+      'invalid_grant',
+      'invalid refresh token',
+    ].any(govde.contains);
+  }
+
+  Future<void> _ac(bool yeniAcabilir) async {
     final baslik = {'apikey': anahtar, 'Content-Type': 'application/json'};
     final yenileme = depo.oku('yenileme');
     http.Response r;
@@ -53,7 +76,20 @@ class Sunucu {
         throw const Hata('Sunucuya ulaşılamıyor.');
       }
       if (r.statusCode < 300) return _kaydet(r);
-      throw const Hata('Oturum yenilenemedi. Profil bölümünden e-posta hesabınla yeniden giriş yap.');
+      // Anonim hesaba başka yoldan girilemez: kesin reddedildiyse yenisini aç,
+      // yoksa kullanıcı sonsuza dek takılı kalır.
+      if (!yeniAcabilir || hesapEpostasi != null || !_oturumGecersiz(r)) {
+        throw const OturumHatasi();
+      }
+      for (final k in const [
+        'yenileme',
+        'kimlik',
+        'hesap_eposta_bekliyor',
+        'grup_id',
+        'grup_kod'
+      ]) {
+        await depo.yaz(k, null);
+      }
     }
     r = await http
         .post(Uri.parse('$url/auth/v1/signup'), headers: baslik, body: '{}')

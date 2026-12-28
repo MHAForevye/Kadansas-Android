@@ -24,7 +24,7 @@ const yesilHex = '#4D83C5',
     morHex = '#7897B7',
     griHex = '#87909A';
 
-const uygulamaKimligi = 'Kadansas/1.0 (com.example.bisiklet_app)';
+const uygulamaKimligi = 'Kadansas/1.0 (io.github.kadansas.app)';
 
 class Hata implements Exception {
   final String yazi;

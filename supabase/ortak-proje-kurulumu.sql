@@ -834,7 +834,7 @@ language plpgsql security definer set search_path = public as $$
 declare g groups; onceki text;
 begin
   if auth.uid() is null then raise exception 'Giriş gerekli'; end if;
-  if coalesce(p_kod,'') !~ '^[A-F0-9]{8}$' then raise exception 'Grup kodu 8 karakter olmalı'; end if;
+  if upper(coalesce(p_kod,'')) !~ '^[A-F0-9]{8}$' then raise exception 'Grup kodu 8 karakter olmalı'; end if;
   delete from join_attempts where zaman < now() - interval '1 hour';
   if (select count(*) from join_attempts where user_id = auth.uid()) >= 10 then
     raise exception 'Çok fazla yanlış deneme; bir saat sonra dene';

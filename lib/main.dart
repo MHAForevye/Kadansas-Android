@@ -136,9 +136,13 @@ class Ana extends StatefulWidget {
 class _AnaState extends State<Ana> {
   int secili = 0;
   bool _mesgul = false;
+  String? _ertelenen; // hazırlık ekranından "Geri" ile bırakılan yarım sürüş
   late final AppLifecycleListener _yasam;
 
   /// Widget veya bildirim tıklamasını uygulama içindeki hedefe yönlendirir.
+  String _yarimKimligi(Map<String, dynamic> v) =>
+      '${v['surus_id'] ?? v['baslangic']}';
+
   Future<void> _widgetAc() async {
     if (_mesgul) return;
     _mesgul = true;
@@ -146,7 +150,9 @@ class _AnaState extends State<Ana> {
       final ac = await yerel('ac');
       final yarim = await depo.aktifSurusOku();
       if (!mounted) return;
-      if (yarim != null && !SurusEkrani.acik) {
+      if (yarim != null &&
+          !SurusEkrani.acik &&
+          (ac == 'sur' || _yarimKimligi(yarim) != _ertelenen)) {
         await _yarimSurusuSor();
       } else if (ac == 'sur' && !SurusEkrani.acik) {
         await Navigator.push(context, MaterialPageRoute(builder: (_) => const SurusEkrani()));
@@ -181,29 +187,67 @@ class _AnaState extends State<Ana> {
     });
   }
 
+  /// Yarım sürüş hiçbir zaman sorulmadan silinmez.
   Future<void> _yarimSurusuSor() async {
     final data = await depo.aktifSurusOku();
     if (!mounted || data == null) return;
     final bas = DateTime.tryParse('${data['baslangic'] ?? ''}');
-    if (bas == null || DateTime.now().difference(bas).inHours > 24) {
-      await depo.aktifSurusSil(); return;
+    if (bas == null) {
+      await depo.aktifSurusSil(); // okunamayan yedek
+      return;
     }
-    final devam = await showDialog<bool>(context: context, barrierDismissible: false,
-      builder: (c) => AlertDialog(
-        title: const Text('Yarım kalan sürüş bulundu'),
-        content: const Text('Son kaydedilen GPS izinden devam edilsin mi?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Sil')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Devam et')),
-        ],
-      ));
+    final eski = DateTime.now().difference(bas).inHours > 24;
+    final secim = await showDialog<String>(
+        context: context,
+        barrierDismissible: false,
+        builder: (c) => PopScope(
+              canPop: false, // geri tuşu "Sil" sayılmasın
+              child: AlertDialog(
+                title: const Text('Yarım kalan sürüş bulundu'),
+                content: Text(eski
+                    ? 'Bir günden eski bir sürüş kapanmamış. Geçmişe kaydedilsin mi?'
+                    : 'Son kaydedilen GPS izinden devam edilsin mi?'),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(c, 'sil'),
+                      child: const Text('Sil')),
+                  TextButton(
+                      onPressed: () => Navigator.pop(c, 'kaydet'),
+                      child: const Text('Bitir ve kaydet')),
+                  if (!eski)
+                    FilledButton(
+                        onPressed: () => Navigator.pop(c, 'devam'),
+                        child: const Text('Devam et')),
+                ],
+              ),
+            ));
     if (!mounted) return;
-    if (devam == true) {
-      final routeData = data['rota'];
-      final route = routeData is Map ? Rota.fromJson(routeData) : null;
-      await Navigator.push(context, MaterialPageRoute(builder: (_) => SurusEkrani(rota: route, devam: data)));
-    } else { await depo.aktifSurusSil(); }
+    if (secim == 'devam') {
+      Rota? route;
+      try {
+        final routeData = data['rota'];
+        route = routeData is Map ? Rota.fromJson(routeData) : null;
+      } catch (_) {} // bozuk rota sürüşü engellemesin
+      _ertelenen = _yarimKimligi(data);
+      await Navigator.push(
+          context,
+          MaterialPageRoute(
+              builder: (_) => SurusEkrani(rota: route, devam: data)));
+    } else if (secim == 'kaydet') {
+      final kaydedildi = await depo.yarimSurusuArsivle();
+      if (mounted) {
+        bildir(
+            context,
+            kaydedildi
+                ? 'Sürüş geçmişe kaydedildi.'
+                : 'Kayda değer yol olmadığı için sürüş silindi.');
+        setState(() {});
+      }
+    } else if (secim == 'sil') {
+      await depo.aktifSurusSil();
+    }
   }
+
   static const sekmeler = [
     ('Harita', 'map'),
     ('Akış', 'friends'),
@@ -211,13 +255,13 @@ class _AnaState extends State<Ana> {
     ('Albüm', 'album'),
     ('Profil', 'settings'),
   ];
-  static const sayfalar = <Widget>[
-    HaritaEkrani(),
-    AkisSekmesi(),
-    SurSekmesi(),
-    AlbumSekmesi(),
-    ProfilSekmesi(),
-  ];
+  List<Widget> get sayfalar => [
+        HaritaEkrani(gorunur: secili == 0),
+        const AkisSekmesi(),
+        const SurSekmesi(),
+        const AlbumSekmesi(),
+        const ProfilSekmesi(),
+      ];
 
   @override
   Widget build(BuildContext context) => Scaffold(

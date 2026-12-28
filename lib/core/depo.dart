@@ -145,8 +145,23 @@ class Depo extends ChangeNotifier {
       if (!await file.exists()) return null;
       final data = jsonDecode(await file.readAsString());
       if (data is! Map) return null;
-      return Map<String, dynamic>.from(data);
+      final kayit = Map<String, dynamic>.from(data);
+      // Eski sürümün yedeğinde bu alan yok; dosya zamanı aynı bilgiyi verir.
+      kayit['son_kayit'] ??= (await file.lastModified()).toIso8601String();
+      return kayit;
     } catch (_) { return null; }
+  }
+
+  /// Yarım kalan sürüşü olduğu haliyle geçmişe alır ve yedeği kaldırır.
+  /// Kayda değer yol yoksa false döner.
+  Future<bool> yarimSurusuArsivle() async {
+    final v = await aktifSurusOku();
+    if (v == null) return false;
+    final id = (v['surus_id'] as String?) ?? yeniKimlik();
+    final kayit = yarimKayit(v, id);
+    if (kayit != null) await surusKaydet(kayit);
+    await aktifSurusSil();
+    return kayit != null;
   }
 
   Future<void> aktifSurusSil() async {
@@ -157,7 +172,12 @@ class Depo extends ChangeNotifier {
     await yerel('yenile');
   }
 
-  List<Map<String, dynamic>> get surusler => _liste('surus_gecmisi');
+  /// En yeni sürüş en üstte.
+  List<Map<String, dynamic>> get surusler =>
+      _liste('surus_gecmisi')..sort(_yeniOnce);
+
+  static int _yeniOnce(Map a, Map b) =>
+      '${b['baslangic']}'.compareTo('${a['baslangic']}');
 
   Future<void> surusKaydet(Map<String, dynamic> kayit) async {
     final id = kayit['id'] as String;
@@ -170,6 +190,8 @@ class Depo extends ChangeNotifier {
       'id': id, 'baslangic': kayit['baslangic'], 'mesafe': kayit['mesafe'],
       'sure_s': kayit['sure_s'], 'rota_adi': kayit['rota_adi'] ?? 'Serbest sürüş'
     });
+    // Buluttan geri yüklemede sıra karışmasın.
+    liste.sort(_yeniOnce);
     // Tamamlanmış sürüşleri kendiliğinden silme. Silme yalnızca kullanıcı
     // açıkça sildiğinde yapılır; bulut yedeği ayrıca sunucuyla eşitlenir.
     await _listeYaz('surus_gecmisi', liste);
@@ -240,6 +262,36 @@ class Depo extends ChangeNotifier {
     await yerel('kur');
     notifyListeners();
   }
+}
+
+/// Bu kadardan kısa sürüş geçmişe yazılmaz (metre).
+const enKisaSurus = 50.0;
+
+/// Yarım sürüş yedeğini tamamlanmış sürüş kaydına çevirir; yol yoksa null.
+Map<String, dynamic>? yarimKayit(Map<String, dynamic> v, String id) {
+  final mesafeM = (v['mesafe'] as num?)?.toDouble() ?? 0;
+  final bas = DateTime.tryParse('${v['baslangic'] ?? ''}');
+  if (bas == null || mesafeM < enKisaSurus) return null;
+  final durdu = v['duraklatildi'] == true;
+  final son = DateTime.tryParse(
+          '${v[durdu ? 'duraklatma_basladi' : 'son_kayit'] ?? ''}') ??
+      bas;
+  final mola = (v['duraklanan_ms'] as num?)?.toInt() ?? 0;
+  final kapali = (v['kapali_ms'] as num?)?.toInt() ?? 0;
+  final sure = max(0, son.difference(bas).inMilliseconds - mola - kapali);
+  final rota = v['rota'];
+  return {
+    'id': id,
+    'baslangic': v['baslangic'],
+    'sure_s': sure ~/ 1000,
+    'mesafe': mesafeM,
+    'rota_adi': rota is Map ? rota['ad'] : 'Serbest sürüş',
+    'iz': v['iz'] ?? const [],
+    'rota': rota,
+    'ornekler': v['ornekler'] ?? const [],
+    'mola_s': mola ~/ 1000,
+    'updated_at': DateTime.now().toUtc().toIso8601String(),
+  };
 }
 
 final depo = Depo();

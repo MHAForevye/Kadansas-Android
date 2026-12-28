@@ -16,7 +16,7 @@ class EvSec extends StatefulWidget {
 class _EvSecState extends State<EvSec> {
   MapLibreMapController? _c;
   LatLng? _secilen;
-  bool _konumVar = false;
+  bool _konumVar = false, _stilHazir = false;
 
   Future<void> _buradayim() async {
     try {
@@ -32,9 +32,12 @@ class _EvSecState extends State<EvSec> {
 
   Future<void> _isaretle(LatLng p) async {
     setState(() => _secilen = p);
-    await _c?.clearCircles();
     final c = _c;
-    if (c != null) await daireCiz(c, p, kirmiziHex, yaricap: 10);
+    if (c == null || !_stilHazir) return; // stil yüklenince çizilir
+    try {
+      await c.clearCircles();
+      await daireCiz(c, p, kirmiziHex, yaricap: 10);
+    } catch (_) {} // harita yenileniyorsa stilHazir yeniden çizer
   }
 
   @override
@@ -52,8 +55,12 @@ class _EvSecState extends State<EvSec> {
               merkez: const LatLng(39.9334, 32.8597),
               zoom: 5,
               konumGoster: _konumVar,
-              olustu: (c) => _c = c,
+              olustu: (c) {
+                _c = c;
+                _stilHazir = false;
+              },
               stilHazir: () {
+                _stilHazir = true;
                 // Tema değişince harita yenilenir; işaret geri konur.
                 final p = _secilen;
                 if (p != null) _isaretle(p);

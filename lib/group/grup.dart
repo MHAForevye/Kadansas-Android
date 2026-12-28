@@ -19,6 +19,13 @@ Future<void> _kaydet(dynamic g) async {
 
 Future<void> grupKur() async => _kaydet(await sunucu.rpc('grup_kur'));
 
+/// Kodu sunucunun beklediği biçime getirir; geçersizse null.
+/// Eski şema (yalnız sema.sql) 6 rakamlı, güncel şema 8 karakterli kod üretir.
+String? grupKoduDuzelt(String yazilan) {
+  final kod = yazilan.replaceAll(RegExp(r'\s'), '').toUpperCase();
+  return RegExp(r'^([0-9]{6}|[0-9A-F]{8})$').hasMatch(kod) ? kod : null;
+}
+
 Future<bool> grubaKatil(String kod) async {
   final g = await sunucu.rpc('gruba_katil', {'p_kod': kod});
   if (g == null) throw const Hata('Bu kodla açık bir grup yok.');
@@ -29,6 +36,11 @@ Future<bool> grubaKatil(String kod) async {
 Future<void> gruptanAyril() async {
   final id = depo.oku('grup_id');
   if (id != null) await sunucu.rpc('gruptan_ayril', {'p_id': id});
+  await grupUnut();
+}
+
+/// Süresi dolan ya da artık üyesi olunmayan grubu telefondan siler.
+Future<void> grupUnut() async {
   await depo.yaz('grup_id', null);
   await depo.yaz('grup_kod', null);
 }

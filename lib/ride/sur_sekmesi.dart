@@ -20,6 +20,7 @@ class SurSekmesi extends StatefulWidget {
 
 class _SurSekmesiState extends State<SurSekmesi> {
   bool _mesgul = false;
+  String? _uyeHatasi;
   List<Uye> _uyeler = [];
   List<Map<String, dynamic>> _istekler = [];
 
@@ -32,14 +33,26 @@ class _SurSekmesiState extends State<SurSekmesi> {
   Future<void> _uyeleriAl() async {
     final id = depo.oku('grup_id');
     if (id == null || !sunucu.hazir) return;
+    if (mounted) setState(() => _uyeHatasi = null);
     try {
       final u = await grupUyeleri(id);
+      // Üye olan en azından kendini görür; boş liste grubun bittiğini gösterir.
+      if (u.isEmpty) {
+        await grupUnut();
+        if (mounted) {
+          setState(() => _uyeler = []);
+          bildir(context, 'Grup sona ermiş.');
+        }
+        return;
+      }
       if (mounted) setState(() => _uyeler = u);
       try {
         final raw = await sunucu.rpc('grup_istekleri', {'p_id': id}) as List;
         if (mounted) setState(() => _istekler = raw.map((x) => Map<String, dynamic>.from(x as Map)).toList());
       } catch (_) { if (mounted) setState(() => _istekler = []); }
-    } catch (_) {}
+    } catch (e) {
+      if (mounted) setState(() => _uyeHatasi = hataYazisi(e));
+    }
   }
 
   Future<void> _calistir(Future<void> Function() is_) async {
@@ -59,26 +72,41 @@ class _SurSekmesiState extends State<SurSekmesi> {
 
   Future<void> _kodlaKatil() async {
     final alan = TextEditingController();
+    String? hata;
     final kod = await showDialog<String>(
       context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Grup kodu'),
-        content: TextField(
-            controller: alan,
-            autofocus: true,
-            keyboardType: TextInputType.text,
-            textCapitalization: TextCapitalization.characters,
-            maxLength: 8),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(c), child: const Text('Vazgeç')),
-          FilledButton(
-              onPressed: () => Navigator.pop(c, alan.text.trim()),
-              child: const Text('Katıl')),
-        ],
+      builder: (c) => StatefulBuilder(
+        builder: (c, yenile) {
+          void katil() {
+            final k = grupKoduDuzelt(alan.text);
+            if (k == null) {
+              yenile(() => hata = 'Kod eksik veya hatalı (8 karakter).');
+            } else {
+              Navigator.pop(c, k);
+            }
+          }
+
+          return AlertDialog(
+            title: const Text('Grup kodu'),
+            content: TextField(
+                controller: alan,
+                autofocus: true,
+                keyboardType: TextInputType.text,
+                textCapitalization: TextCapitalization.characters,
+                maxLength: 8,
+                decoration: InputDecoration(errorText: hata),
+                onSubmitted: (_) => katil()),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(c),
+                  child: const Text('Vazgeç')),
+              FilledButton(onPressed: katil, child: const Text('Katıl')),
+            ],
+          );
+        },
       ),
     );
-    if (kod == null || kod.length != 8) return;
+    if (kod == null) return;
     await _calistir(() async {
       final katildi = await grubaKatil(kod);
       if (mounted && !katildi) bildir(context, 'Katılım isteğin gönderildi. Grup sahibi onayladığında aynı kodu yeniden gir.');
@@ -120,7 +148,7 @@ class _SurSekmesiState extends State<SurSekmesi> {
                     style: const TextStyle(
                         fontSize: 24, fontWeight: FontWeight.w700)),
                 Text(_uyeler.isEmpty
-                    ? 'Üyeler yükleniyor…'
+                    ? (_uyeHatasi ?? 'Üyeler yükleniyor…')
                     : _uyeler.map((u) => u.ad).join(', ')),
                 for (final istek in _istekler)
                   Card(child: ListTile(

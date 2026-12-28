@@ -13,6 +13,7 @@ import '../core/kadansas_ui.dart';
 import '../core/tema.dart';
 import '../garage/garaj_model.dart';
 import '../crossings/gecit.dart';
+import '../data/sunucu.dart';
 import '../privacy/gizlilik.dart';
 import '../ride/konum.dart';
 import '../ride/surus_ekrani.dart';
@@ -32,19 +33,25 @@ const _noktaRengi = {
 };
 
 class HaritaEkrani extends StatefulWidget {
-  const HaritaEkrani({super.key});
+  const HaritaEkrani({super.key, this.gorunur = true});
+
+  /// Harita sekmesi seçili mi? Değilse GPS kapalı tutulur.
+  final bool gorunur;
   @override
   State<HaritaEkrani> createState() => _HaritaEkraniState();
 }
 
 class _HaritaEkraniState extends State<HaritaEkrani> {
   MapLibreMapController? _c;
-  StreamSubscription<Position>? _konumAkisi;
+  StreamSubscription<ServiceStatus>? _servisAbone;
+  late final AppLifecycleListener _yasam;
+  bool _onPlanda = true, _konumAraniyor = false;
+  String? _konumSorunu;
   Symbol? _bisikletSembol;
   bool _bisikletResmiHazir = false, _bisikletGuncelleniyor = false, _bisikletTekrarGuncelle = false;
   double _sonYon = 0;
   String _sonBisikletRengi = '#4D83C5';
-  bool _stilHazir = false, _konumVar = false, _mesgul = false;
+  bool _stilHazir = false, _mesgul = false;
   Future<void> _cizim = Future.value();
   LatLng? _ben;
 
@@ -67,7 +74,69 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
     _odak.addListener(_odakDegisti);
     _sonBisikletRengi = GarajVeri.haritaRengi;
     depo.addListener(_garajDegisti);
+    surusAcik.addListener(_onizlemeyiAyarla);
+    _yasam = AppLifecycleListener(onStateChange: _yasamDegisti);
+    try {
+      _servisAbone = Geolocator.getServiceStatusStream()
+          .listen(_servisDegisti, onError: (_) {});
+    } catch (_) {}
     _konumBul();
+  }
+
+  @override
+  void didUpdateWidget(HaritaEkrani eski) {
+    super.didUpdateWidget(eski);
+    if (eski.gorunur == widget.gorunur) return;
+    if (!widget.gorunur) {
+      _bekleme?.cancel();
+      _aramaNo++;
+      _oneriler = [];
+      _odak.unfocus();
+      _onizlemeyiAyarla();
+    } else if (_konumSorunu != null || _ben == null) {
+      _sessizDene();
+    } else {
+      _onizlemeyiAyarla();
+    }
+  }
+
+  void _yasamDegisti(AppLifecycleState durum) {
+    if (durum == AppLifecycleState.resumed) {
+      _onPlanda = true;
+      if (_konumSorunu != null || _ben == null) {
+        _sessizDene();
+      } else {
+        _onizlemeyiAyarla();
+      }
+    } else if (durum == AppLifecycleState.hidden ||
+        durum == AppLifecycleState.paused) {
+      _onPlanda = false;
+      onizlemeDurdur();
+    }
+  }
+
+  void _servisDegisti(ServiceStatus s) {
+    if (!mounted) return;
+    if (s == ServiceStatus.enabled) {
+      _sessizDene();
+    } else {
+      onizlemeDurdur();
+      setState(() => _konumSorunu = 'Telefonun konum özelliği kapalı.');
+    }
+  }
+
+  /// Konum sonradan açıldıysa, pencere göstermeden yeniden dener.
+  Future<void> _sessizDene() async {
+    if (!widget.gorunur || !_onPlanda) return;
+    if (await konumHazirMi() && mounted) await _konumBul(sessiz: true);
+  }
+
+  bool get _onizlemeGerek =>
+      mounted && widget.gorunur && _onPlanda && !surusAcik.value;
+
+  Future<void> _onizlemeyiAyarla() async {
+    if (!_onizlemeGerek) return onizlemeDurdur();
+    if (await konumHazirMi() && _onizlemeGerek) onizlemeBaslat(_yeniKonum);
   }
 
   void _odakDegisti() {
@@ -77,7 +146,10 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
   @override
   void dispose() {
     _bekleme?.cancel();
-    _konumAkisi?.cancel();
+    onizlemeDurdur();
+    _servisAbone?.cancel();
+    _yasam.dispose();
+    surusAcik.removeListener(_onizlemeyiAyarla);
     depo.removeListener(_garajDegisti);
     _odak.removeListener(_odakDegisti);
     _odak.dispose();
@@ -85,13 +157,17 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
     super.dispose();
   }
 
-  Future<void> _konumBul() async {
+  Future<void> _konumBul({bool sessiz = false}) async {
+    if (_konumAraniyor) return;
+    _konumAraniyor = true;
     try {
       final k = await rotaKonumu();
+      final kapali = k.eski != null && !await konumHazirMi();
       if (!mounted) return;
       setState(() {
         _ben = konumdan(k.konum);
-        _konumVar = true;
+        _konumSorunu =
+            kapali ? 'Konum kapalı: son bilinen yerin gösteriliyor.' : null;
         if (k.konum.speed > .6 && k.konum.heading.isFinite &&
             k.konum.heading >= 0 && k.konum.heading <= 360) {
           _sonYon = k.konum.heading;
@@ -99,37 +175,28 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
       });
       _c?.animateCamera(CameraUpdate.newLatLngZoom(_ben!, 15));
       _bisikletKonumunuGuncelle();
-      _konumAkisiniBaslat();
-      _eskiKonumUyar(k.eski);
+      if (!sessiz) _eskiKonumUyar(k.eski);
     } catch (e) {
-      if (mounted) bildir(context, hataYazisi(e));
+      if (mounted) setState(() => _konumSorunu = hataYazisi(e));
+    } finally {
+      _konumAraniyor = false;
+      if (mounted) _onizlemeyiAyarla();
     }
   }
 
-  void _konumAkisiniBaslat() {
-    if (_konumAkisi != null) return;
-    const ayar = LocationSettings(
-      accuracy: LocationAccuracy.best,
-      distanceFilter: 3,
-    );
-    _konumAkisi = Geolocator.getPositionStream(locationSettings: ayar).listen(
-      (p) {
-        if (!mounted) return;
-        final yeni = konumdan(p);
-        setState(() {
-          _ben = yeni;
-          _konumVar = true;
-          // Sabitken GPS yönü sıçrayabildiği için son hareket yönünü koru.
-          if (p.speed > .8 && p.heading.isFinite && p.heading >= 0 && p.heading <= 360) {
-            _sonYon = p.heading;
-          }
-        });
-        _bisikletKonumunuGuncelle();
-      },
-      onError: (_) {
-        // İlk GPS konumu kullanılmaya devam eder; harita kapanmaz.
-      },
-    );
+  void _yeniKonum(Position p) {
+    if (!mounted) return;
+    final ilk = _ben == null;
+    setState(() {
+      _ben = konumdan(p);
+      _konumSorunu = null;
+      // Sabitken GPS yönü sıçrayabildiği için son hareket yönünü koru.
+      if (p.speed > .8 && p.heading.isFinite && p.heading >= 0 && p.heading <= 360) {
+        _sonYon = p.heading;
+      }
+    });
+    if (ilk) _c?.animateCamera(CameraUpdate.newLatLngZoom(_ben!, 15));
+    _bisikletKonumunuGuncelle();
   }
 
   void _garajDegisti() {
@@ -201,7 +268,7 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
   void _eskiKonumUyar(Duration? eski) {
     if (eski == null || !mounted) return;
     bildir(context,
-        'GPS zayıf: ${yasYazisi(eski.inSeconds)} alınan son konum kullanıldı.');
+        'Güncel konum alınamadı: ${yasYazisi(eski.inSeconds)} alınan son konum kullanıldı.');
   }
 
   void _ciz() {
@@ -478,6 +545,9 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
       });
 
   Future<void> _gecitBildir() => _calistir(() async {
+        if (!sunucu.hazir) {
+          throw const Hata('Geçit bildirmek için sunucu kurulmalı (OKU.md).');
+        }
         if (depo.evMerkezi == null) {
           throw const Hata('Önce Profil\'den ev bölgeni ayarla.');
         }
@@ -598,10 +668,7 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
         final p = son.konum;
         if (!mounted) return;
         _eskiKonumUyar(son.eski);
-        setState(() {
-          _ben = konumdan(p);
-          _konumVar = true;
-        });
+        setState(() => _ben = konumdan(p));
         final r = await planla(
           konumdan(p),
           [for (final d in duraklar) d.yer],
@@ -784,8 +851,34 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
     ]);
   }
 
+  Widget _konumUyarisi() => Positioned(
+        left: 8,
+        right: 8,
+        top: 8,
+        child: Card(
+          color: amber,
+          child: ListTile(
+            leading: const Icon(Icons.location_off),
+            title: Text(_konumSorunu!, style: const TextStyle(fontSize: 13)),
+            trailing: const TextButton(
+                onPressed: konumAyariniAc, child: Text('Aç')),
+          ),
+        ),
+      );
+
   @override
-  Widget build(BuildContext context) => Column(children: [
+  Widget build(BuildContext context) => PopScope(
+        // Arama açıkken geri tuşu uygulamadan çıkmasın, aramayı kapatsın.
+        canPop: !widget.gorunur || (_oneriler.isEmpty && !_odak.hasFocus),
+        onPopInvokedWithResult: (cikti, _) {
+          if (!cikti) _aramaKapat();
+        },
+        child: LayoutBuilder(
+          builder: (context, alan) => _icerik(alan.maxHeight),
+        ),
+      );
+
+  Widget _icerik(double yukseklik) => Column(children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
           child: TextField(
@@ -838,6 +931,7 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
                 child: const KadansasIcon('gps', size: 28),
               ),
             ),
+            if (_konumSorunu != null) _konumUyarisi(),
             if (_oneriler.isNotEmpty)
               Positioned.fill(
                 child: Material(
@@ -852,6 +946,13 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
         ),
         // Klavye açıkken haritaya ve önerilere yer kalsın.
         if (!_odak.hasFocus)
-          Padding(padding: const EdgeInsets.all(12), child: _altPanel()),
+          // Küçük ve yatay ekranda panel taşmasın, kendi içinde kaysın.
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: yukseklik * .55),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(12),
+              child: _altPanel(),
+            ),
+          ),
       ]);
 }

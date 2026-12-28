@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
@@ -24,6 +26,7 @@ class Harita extends StatefulWidget {
     this.konumGoster = false,
     this.takip = false,
     this.zoom = 14,
+    this.jestOncelikli = false,
   });
 
   final LatLng merkez;
@@ -33,6 +36,9 @@ class Harita extends StatefulWidget {
   final bool konumGoster, takip;
   final double zoom;
 
+  /// Kayan bir sayfanın içindeyken sürüklemeler haritaya gitsin.
+  final bool jestOncelikli;
+
   @override
   State<Harita> createState() => _HaritaState();
 }
@@ -41,11 +47,41 @@ class _HaritaState extends State<Harita> with WidgetsBindingObserver {
   String _stil = haritaStili();
   MapLibreMapController? _c;
   CameraPosition? _kamera; // tema değişince aynı yerden devam
-  Timer? _saat;
+  Timer? _saat, _sinir;
+  bool _yuklendi = false, _gecikti = false;
+  int _deneme = 0;
+
+  /// Stil bu sürede gelmezse uyarı ve "Tekrar dene" gösterilir.
+  void _sayaciBaslat() {
+    _sinir?.cancel();
+    _yuklendi = false;
+    _gecikti = false;
+    _sinir = Timer(const Duration(seconds: 15), () {
+      if (mounted && !_yuklendi) setState(() => _gecikti = true);
+    });
+  }
+
+  void _stilYuklendi() {
+    _sinir?.cancel();
+    _yuklendi = true;
+    if (!mounted) return;
+    if (_gecikti) setState(() => _gecikti = false);
+    widget.stilHazir();
+  }
+
+  void _tekrarDene() {
+    setState(() {
+      _kamera = _c?.cameraPosition ?? _kamera;
+      _c = null;
+      _deneme++;
+      _sayaciBaslat();
+    });
+  }
 
   @override
   void initState() {
     super.initState();
+    _sayaciBaslat();
     WidgetsBinding.instance.addObserver(this);
     _saat = Timer.periodic(const Duration(seconds: 30), (_) => _temaBak());
   }
@@ -53,6 +89,7 @@ class _HaritaState extends State<Harita> with WidgetsBindingObserver {
   @override
   void dispose() {
     _saat?.cancel();
+    _sinir?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -70,13 +107,17 @@ class _HaritaState extends State<Harita> with WidgetsBindingObserver {
       _kamera = _c?.cameraPosition ?? _kamera;
       _c = null;
       _stil = yeni;
+      _sayaciBaslat();
     });
   }
 
   @override
   Widget build(BuildContext context) => Stack(children: [
         MapLibreMap(
-          key: ValueKey(_stil),
+          key: ValueKey('$_stil#$_deneme'),
+          gestureRecognizers: widget.jestOncelikli
+              ? {Factory<OneSequenceGestureRecognizer>(EagerGestureRecognizer.new)}
+              : null,
           styleString: _stil,
           initialCameraPosition: _kamera ??
               CameraPosition(target: widget.merkez, zoom: widget.zoom),
@@ -84,7 +125,7 @@ class _HaritaState extends State<Harita> with WidgetsBindingObserver {
             _c = c;
             widget.olustu(c);
           },
-          onStyleLoadedCallback: widget.stilHazir,
+          onStyleLoadedCallback: _stilYuklendi,
           onMapLongClick: widget.uzunBasma == null
               ? null
               : (_, p) => widget.uzunBasma!(p),
@@ -111,6 +152,23 @@ class _HaritaState extends State<Harita> with WidgetsBindingObserver {
             ),
           ),
         ),
+        if (_gecikti)
+          Center(
+            child: Card(
+              margin: const EdgeInsets.all(20),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  const Text(
+                      'Harita yüklenemedi. İnternet bağlantını kontrol et.',
+                      textAlign: TextAlign.center),
+                  const SizedBox(height: 8),
+                  TextButton(
+                      onPressed: _tekrarDene, child: const Text('Tekrar dene')),
+                ]),
+              ),
+            ),
+          ),
       ]);
 }
 

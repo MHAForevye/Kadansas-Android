@@ -38,7 +38,7 @@ class SurusEkrani extends StatefulWidget {
   const SurusEkrani({super.key, this.rota, this.devam});
   final Rota? rota;
   final Map<String, dynamic>? devam;
-  static bool acik = false;
+  static bool get acik => surusAcik.value;
   @override
   State<SurusEkrani> createState() => _SurusEkraniState();
 }
@@ -52,15 +52,17 @@ class _SurusEkraniState extends State<SurusEkrani> {
   Future<void> _cizim = Future.value();
   SesDurumu _sesDurumu = SesDurumu.hazir;
   bool _sesUyarisiKapali = false;
+  String? _engel; // sürüş neden başlayamadı
+  bool _bitirSoruluyor = false, _kapaniyor = false;
   late final AppLifecycleListener _yasam;
 
   @override
   void initState() {
     super.initState();
-    SurusEkrani.acik = true;
+    surusAcik.value = true;
     m.addListener(_guncelle);
-    // Ses ayarlarından dönünce yeniden bak.
-    _yasam = AppLifecycleListener(onResume: _sesiKontrolEt);
+    // Ses ve konum ayarlarından dönünce yeniden bak.
+    _yasam = AppLifecycleListener(onResume: _geriDonuldu);
     _baslat();
   }
 
@@ -71,21 +73,43 @@ class _SurusEkraniState extends State<SurusEkrani> {
 
   Future<void> _baslat() async {
     _sesiKontrolEt();
+    if (_engel != null) setState(() => _engel = null);
     try {
       await m.basla();
     } catch (e) {
+      // Ekranı kapatma: yarım sürüş korunur, kullanıcı konumu açıp dener.
+      if (mounted) setState(() => _engel = hataYazisi(e));
+    }
+  }
+
+  Future<void> _geriDonuldu() async {
+    _sesiKontrolEt();
+    if (m.basladi) {
+      await m.dogrulukBak();
+    } else if (_engel != null && await konumHazirMi() && mounted) {
+      await _baslat();
+    }
+  }
+
+  Future<void> _yarimiKaydet() async {
+    try {
+      final kaydedildi = await depo.yarimSurusuArsivle();
       if (!mounted) return;
-      bildir(context, hataYazisi(e));
+      bildir(context, kaydedildi
+          ? 'Sürüş geçmişe kaydedildi.'
+          : 'Kayda değer yol olmadığı için sürüş silindi.');
       Navigator.pop(context);
+    } catch (e) {
+      if (mounted) bildir(context, hataYazisi(e));
     }
   }
 
   @override
   void dispose() {
-    SurusEkrani.acik = false;
     _yasam.dispose();
     m.removeListener(_guncelle);
     m.dispose();
+    surusAcik.value = false;
     super.dispose();
   }
 
@@ -128,9 +152,26 @@ class _SurusEkraniState extends State<SurusEkrani> {
   }
 
   Future<void> _bitir() async {
-    final evet = await onayla(context, 'Sürüş bitsin mi?',
-        'Konum paylaşımı da kapanır.', evet: 'Bitir', hayir: 'Devam et');
+    if (_bitirSoruluyor || _kapaniyor) return;
+    _bitirSoruluyor = true;
+    final evet = await onayla(
+        context,
+        'Sürüş bitsin mi?',
+        m.gidilen < enKisaSurus
+            ? 'Henüz kayda değer yol gidilmedi; sürüş geçmişe eklenmeyecek.'
+            : 'Konum paylaşımı da kapanır.',
+        evet: 'Bitir',
+        hayir: 'Devam et');
+    _bitirSoruluyor = false;
     if (!evet || !mounted) return;
+    setState(() => _kapaniyor = true);
+    if (m.gidilen < enKisaSurus) {
+      await m.bitir();
+      if (!mounted) return;
+      bildir(context, 'Yol gidilmediği için sürüş kaydedilmedi.');
+      Navigator.pop(context);
+      return;
+    }
     final baslangic = m.baslangic;
     final sure = m.gecenSure;
     final kayit = <String, dynamic>{
@@ -143,7 +184,16 @@ class _SurusEkraniState extends State<SurusEkrani> {
       'updated_at': DateTime.now().toUtc().toIso8601String(),
     };
     final molaSn = m.molaSuresi.inSeconds.toDouble();
-    await depo.surusKaydet(kayit);
+    try {
+      await depo.surusKaydet(kayit);
+    } catch (e) {
+      // Yazılamadıysa sürüş açık kalsın, veri kaybolmasın.
+      if (mounted) {
+        setState(() => _kapaniyor = false);
+        bildir(context, 'Sürüş kaydedilemedi: ${hataYazisi(e)}');
+      }
+      return;
+    }
     await m.bitir();
     String? yedekUyarisi;
     if (sunucu.hazir && sunucu.hesapEpostasi != null) {
@@ -257,7 +307,25 @@ class _SurusEkraniState extends State<SurusEkrani> {
 
   Widget _seritler() {
     final p = m.konum;
+    final gps = m.yaklasik
+        ? 'Yalnızca yaklaşık konum izni var: mesafe kaydedilmiyor'
+        : m.duraklatildi
+            ? null
+            : m.gpsUyarisi;
     return Column(mainAxisSize: MainAxisSize.min, children: [
+      if (gps != null)
+        Card(
+          color: amber,
+          margin: const EdgeInsets.fromLTRB(8, 4, 8, 0),
+          child: ListTile(
+            leading: const Icon(Icons.gps_off),
+            title: Text(gps),
+            trailing: m.yaklasik
+                ? const TextButton(
+                    onPressed: konumAyariniAc, child: Text('Ayarlar'))
+                : null,
+          ),
+        ),
       if (_sesDurumu != SesDurumu.hazir &&
           !_sesUyarisiKapali &&
           !depo.sessiz)
@@ -419,7 +487,9 @@ class _SurusEkraniState extends State<SurusEkrani> {
               if (mounted) setState(() {});
             },
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              KadansasIcon(depo.sessiz ? 'audio' : 'audio', size: 24),
+              depo.sessiz
+                  ? const Icon(Icons.volume_off, size: 24)
+                  : const KadansasIcon('audio', size: 24),
               Text(depo.sessiz ? 'Sessiz' : 'Sesli', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800)),
             ]),
           ),
@@ -465,8 +535,7 @@ class _SurusEkraniState extends State<SurusEkrani> {
   void _analizAc() => Navigator.push(context,
       MaterialPageRoute(builder: (_) => CanliAnaliz(motor: m)));
 
-  @override
-  Widget build(BuildContext context) => PopScope(
+  Widget _surus() => PopScope(
         canPop: false,
         onPopInvokedWithResult: (cikti, _) {
           if (!cikti) _bitir();
@@ -520,6 +589,63 @@ class _SurusEkraniState extends State<SurusEkrani> {
           ),
         ),
       );
+
+  /// Konum izni gelmeden harita kurulmaz; yoksa konum noktası hiç görünmez.
+  Widget _hazirlik() => Scaffold(
+        appBar: AppBar(title: const Text('Sürüş')),
+        body: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              if (_engel == null) ...[
+                const CircularProgressIndicator(),
+                const SizedBox(height: 16),
+                const Text('Sürüş hazırlanıyor…'),
+              ] else ...[
+                const Icon(Icons.location_off, size: 48, color: maviKoyu),
+                const SizedBox(height: 12),
+                Text(_engel!, textAlign: TextAlign.center),
+                const SizedBox(height: 16),
+                const FilledButton(
+                    onPressed: konumAyariniAc,
+                    child: Text('Konum ayarlarını aç')),
+                const SizedBox(height: 8),
+                OutlinedButton(
+                    onPressed: _baslat, child: const Text('Tekrar dene')),
+                if (widget.devam != null)
+                  TextButton(
+                      onPressed: _yarimiKaydet,
+                      child: const Text('Sürüşü bitir ve geçmişe kaydet')),
+                TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Geri dön')),
+              ],
+            ]),
+          ),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    if (!m.basladi) return _hazirlik();
+    return Stack(children: [
+      _surus(),
+      if (_kapaniyor)
+        const Positioned.fill(
+          child: Material(
+            color: Color(0xB3000000),
+            child: Center(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                CircularProgressIndicator(),
+                SizedBox(height: 16),
+                Text('Sürüş kaydediliyor…',
+                    style: TextStyle(color: Colors.white)),
+              ]),
+            ),
+          ),
+        ),
+    ]);
+  }
 }
 
 class OzetEkrani extends StatefulWidget {

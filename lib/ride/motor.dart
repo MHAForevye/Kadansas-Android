@@ -8,6 +8,7 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 import '../core/depo.dart';
 import '../core/geo.dart';
 import '../core/tema.dart';
+import '../core/yerel.dart';
 import '../crossings/gecit.dart';
 import '../data/sunucu.dart';
 import '../group/grup.dart';
@@ -32,12 +33,15 @@ const _varisMetni = {
 class SurusMotoru extends ChangeNotifier {
   SurusMotoru(Rota? ilkRota, {Map<String, dynamic>? devam})
       : baslangic = DateTime.tryParse('${devam?['baslangic'] ?? ''}') ?? DateTime.now(),
-        kayitId = (devam?['surus_id'] as String?) ?? yeniKimlik() {
+        kayitId = (devam?['surus_id'] as String?) ?? yeniKimlik(),
+        _devamEdiyor = devam != null {
     if (ilkRota != null) _rotaKoy(ilkRota);
     if (devam != null) {
       gidilen = (devam['mesafe'] as num?)?.toDouble() ?? 0;
       _duraklananMs = (devam['duraklanan_ms'] as num?)?.toInt() ?? 0;
       duraklatildi = devam['duraklatildi'] == true;
+      _kapaliMs = (devam['kapali_ms'] as num?)?.toInt() ?? 0;
+      _sonKayit = DateTime.tryParse('${devam['son_kayit'] ?? ''}');
       if (duraklatildi) {
         _duraklamaBasladi = DateTime.tryParse('${devam['duraklatma_basladi'] ?? ''}') ?? DateTime.now();
       }
@@ -49,6 +53,7 @@ class SurusMotoru extends ChangeNotifier {
         ornekler.clear(); // bozuk analiz verisi sürüşü engellemesin
       }
       _kopuk = ornekler.isNotEmpty;
+      if (iz.isNotEmpty) _atla = 2;
     }
   }
 
@@ -67,7 +72,30 @@ class SurusMotoru extends ChangeNotifier {
   DateTime? _duraklamaBasladi;
   int _duraklananMs = 0;
   DateTime _sonYedek = DateTime(2000);
-  Duration get gecenSure => Duration(milliseconds: max(0, DateTime.now().millisecondsSinceEpoch - baslangic.millisecondsSinceEpoch - _duraklananMs - (duraklatildi && _duraklamaBasladi != null ? DateTime.now().difference(_duraklamaBasladi!).inMilliseconds : 0)).toInt());
+  // Uygulamanın kapalı kaldığı süre: ne sürüş süresine ne molaya sayılır.
+  int _kapaliMs = 0;
+  final bool _devamEdiyor;
+  DateTime? _sonKayit; // yarım sürüşün son yedeği; başlayınca sıfırlanır
+
+  Duration get gecenSure {
+    final simdi = DateTime.now();
+    var ms = simdi.difference(baslangic).inMilliseconds - molaSuresi.inMilliseconds - _kapaliMs;
+    if (!duraklatildi && _sonKayit != null) {
+      ms -= simdi.difference(_sonKayit!).inMilliseconds;
+    }
+    return Duration(milliseconds: max(0, ms));
+  }
+
+  // Aradan (mola, kapanma) sonraki ilk iki iyi ölçümde mesafe eklenmez.
+  // İlki telefonun eski konumu olabildiği için atılır, ikincisi yeni başlangıçtır.
+  int _atla = 0;
+
+  /// Yalnızca yaklaşık konum izni varken mesafe ölçülemez.
+  bool yaklasik = false;
+  /// Ölçümler mesafeye sayılamayacak kadar kaba ise açıklaması.
+  String? gpsUyarisi;
+  bool _basladi = false, _baslatiliyor = false;
+  bool get basladi => _basladi;
   double gidilen = 0, kalan = 0;
 
   Duration get molaSuresi => Duration(
@@ -119,23 +147,81 @@ class SurusMotoru extends ChangeNotifier {
   }
 
   Future<void> basla() async {
+    if (_basladi || _baslatiliyor) return;
+    _baslatiliyor = true;
+    try {
+      await _basla();
+    } finally {
+      _baslatiliyor = false;
+    }
+  }
+
+  Future<void> _basla() async {
     await konumIzni();
     if (_kapandi) return;
-    _noktalar = depo.noktalar;
-    if (!duraklatildi) {
-      _abone = konumAkisi().listen(_yeniKonum, onError: (_) {
-        durum = 'Konum alınamıyor';
-        notifyListeners();
-      });
+    yaklasik = await yaklasikKonumMu();
+    if (yaklasik) {
+      // Android, kesin konuma yükseltme penceresini yeniden gösterebilir.
+      try {
+        await Geolocator.requestPermission();
+      } catch (_) {}
+      yaklasik = await yaklasikKonumMu();
     }
+    // Yeni bir sürüş, yarım kalmış eskisinin üstüne yazmasın.
+    if (!_devamEdiyor) await depo.yarimSurusuArsivle();
+    // Android 13+: sürüş bildirimi görünsün.
+    await yerel('bildirimIzni')
+        .timeout(const Duration(seconds: 60), onTimeout: () => null);
+    if (_kapandi) return;
+    // Harita önizlemesi açıkken arka plan servisi başlayamaz.
+    await onizlemeDurdur();
+    if (_kapandi) return;
+    if (_sonKayit != null && !duraklatildi) {
+      _kapaliMs += max(0, DateTime.now().difference(_sonKayit!).inMilliseconds);
+    }
+    _sonKayit = null;
+    _basladi = true;
+    _noktalar = depo.noktalar;
+    if (!duraklatildi) _dinle();
     _yedekZamanlayici?.cancel();
     _yedekZamanlayici = Timer.periodic(const Duration(seconds: 10), (_) => _yedekle(force: true));
-    if (!duraklatildi && depo.oku('grup_id') != null && sunucu.hazir) {
+    if (!duraklatildi) _grupZamanlayiciKur();
+    if (!duraklatildi) ses.soyle('Sürüş başladı.');
+    notifyListeners();
+    await _yedekle(force: true);
+  }
+
+  void _dinle() {
+    _abone = konumAkisi().listen(_yeniKonum, onError: (_) {
+      durum = 'Konum alınamıyor';
+      notifyListeners();
+    });
+  }
+
+  void _grupZamanlayiciKur() {
+    _zamanlayici?.cancel();
+    _zamanlayici = null;
+    if (depo.oku('grup_id') != null && sunucu.hazir) {
       _zamanlayici =
           Timer.periodic(const Duration(seconds: 5), (_) => _grupTuru());
     }
-    if (!duraklatildi) ses.soyle('Sürüş başladı.');
-    await _yedekle(force: true);
+  }
+
+  /// Ayarlardan dönünce: kesin konum izni verildiyse akışı yeniden kur.
+  Future<void> dogrulukBak() async {
+    if (!_basladi || _kapandi) return;
+    final yeni = await yaklasikKonumMu();
+    if (yeni == yaklasik) return;
+    yaklasik = yeni;
+    if (!yeni) {
+      gpsUyarisi = null;
+      if (!duraklatildi) {
+        await _abone?.cancel();
+        if (_kapandi || duraklatildi) return;
+        _dinle();
+      }
+    }
+    notifyListeners();
   }
 
   Future<void> duraklat() async {
@@ -151,10 +237,9 @@ class SurusMotoru extends ChangeNotifier {
     if (_duraklamaBasladi != null) _duraklananMs += DateTime.now().difference(_duraklamaBasladi!).inMilliseconds;
     _duraklamaBasladi = null; duraklatildi = false;
     _kopuk = true;
-    _abone = konumAkisi().listen(_yeniKonum, onError: (_) { durum = 'Konum alınamıyor'; notifyListeners(); });
-    if (depo.oku('grup_id') != null && sunucu.hazir) {
-      _zamanlayici = Timer.periodic(const Duration(seconds: 5), (_) => _grupTuru());
-    }
+    if (iz.isNotEmpty) _atla = 2;
+    _dinle();
+    _grupZamanlayiciKur();
     notifyListeners(); await _yedekle(force: true);
   }
 
@@ -169,6 +254,8 @@ class SurusMotoru extends ChangeNotifier {
       'ornekler': [for (final o in ornekler) o.toJson()],
       'rota': rota?.toJson(), 'duraklatildi': duraklatildi,
       'duraklanan_ms': _duraklananMs,
+      'kapali_ms': _kapaliMs,
+      'son_kayit': simdi.toIso8601String(),
       'duraklatma_basladi': _duraklamaBasladi?.toIso8601String(),
     };
     // Aynı geçici dosyaya çakışan yazımları sıraya al.
@@ -199,11 +286,22 @@ class SurusMotoru extends ChangeNotifier {
     final ilk = konum == null;
     konum = p;
     final ben = konumdan(p);
-    if (p.accuracy <= 25 && (iz.isEmpty || mesafe(iz.last, ben) >= 5)) {
+    final iyi = p.accuracy <= 25;
+    gpsUyarisi = iyi
+        ? null
+        : yaklasik
+            ? 'Yalnızca yaklaşık konum izni var: mesafe kaydedilmiyor'
+            : 'GPS zayıf: mesafe şu an sayılmıyor';
+    var say = iyi;
+    if (iyi && _atla > 0) {
+      _atla--;
+      say = _atla == 0;
+      if (say) iz.add(ben); // yeni başlangıç, aradaki mesafe eklenmez
+    } else if (say && (iz.isEmpty || mesafe(iz.last, ben) >= 5)) {
       if (iz.isNotEmpty) gidilen += mesafe(iz.last, ben);
       iz.add(ben);
     }
-    if (p.accuracy <= 25) _ornekAl(p);
+    if (say) _ornekAl(p);
     if (ilk) _gecitleriYukle(ben);
     _istasyonKontrol(ben);
     _gecitSorusu(p, ben);
@@ -502,15 +600,35 @@ class SurusMotoru extends ChangeNotifier {
       }
       if (simdi.difference(_sonCekim).inMilliseconds >= 9500) {
         _sonCekim = simdi;
-        uyeler = await grupUyeleri(id);
+        final yeni = await grupUyeleri(id);
+        // Üye olan en azından kendini görür; boş liste grubun bittiğini gösterir.
+        if (yeni.isEmpty) {
+          await _grupBitti();
+          return;
+        }
+        uyeler = yeni;
         _kopmaKontrol(ben, simdi);
         notifyListeners();
       }
+    } on Hata catch (e) {
+      if (e.yazi == 'Grup sona ermiş') await _grupBitti();
     } catch (_) {
       // Bağlantı yoksa son bilinen konumlar ekranda kalır.
     } finally {
       _grupMesgul = false;
     }
+  }
+
+  Future<void> _grupBitti() async {
+    _zamanlayici?.cancel();
+    _zamanlayici = null;
+    uyeler = [];
+    _kopmaBasi.clear();
+    _kopmaSoylendi.clear();
+    await grupUnut();
+    surum++;
+    ses.soyle('Grup sona erdi.');
+    notifyListeners();
   }
 
   // 300 m'den uzak ve 1 dakikadan uzun ayrılan üye için uyarı.

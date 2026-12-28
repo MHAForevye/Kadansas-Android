@@ -162,23 +162,42 @@ class _ProfilSekmesiState extends State<ProfilSekmesi> {
   }
 
   Future<void> _hesabiSil() async {
-    final evet = await onayla(context, 'Her şey silinsin mi?',
-        'Supabase hesabın, bulut sürüş yedeklerin, paylaşımların ve telefondaki ayarların kalıcı olarak silinir. Bu işlem geri alınamaz.',
-        evet: 'Hesabımı sil');
-    if (!evet) return;
+    // Sunucuda hesap hiç açılmadıysa (ya da sunucu yoksa) yalnızca telefon silinir.
+    final sunucuda = sunucu.hazir && depo.oku('yenileme') != null;
+    final evet = await onayla(
+        context,
+        'Her şey silinsin mi?',
+        sunucuda
+            ? 'Supabase hesabın, bulut sürüş yedeklerin, paylaşımların ve telefondaki ayarların kalıcı olarak silinir. Bu işlem geri alınamaz.'
+            : 'Telefondaki sürüşlerin, rotaların, fotoğrafların ve ayarların kalıcı olarak silinir. Bu işlem geri alınamaz.',
+        evet: sunucuda ? 'Hesabımı sil' : 'Verilerimi sil');
+    if (!evet || !mounted) return;
     try {
-      if (!sunucu.hazir) {
-        throw const Hata('Bulut hesabını silmek için Supabase yapılandırılmalı.');
+      if (sunucuda) {
+        try {
+          await sunucu.oturum(yeniAcabilir: false);
+          // Önce cihazdaki çevrimdışı haritaları sil. Eklenti hatası olursa
+          // sunucu hesabı henüz kalıcı olarak silinmemiş olsun.
+          await _haritalariSil();
+          // Kullanıcı klasöründeki Storage nesneleri SQL değil Storage API ile silinir.
+          await sunucu.fotoKlasoruSil();
+          await sunucu.rpc('hesabimi_sil');
+        } on OturumHatasi {
+          if (!mounted) return;
+          final yerel = await onayla(
+              context,
+              'Sunucudaki hesaba ulaşılamıyor',
+              'Oturum geçersiz olduğu için sunucudaki veriler silinemiyor; orada kalır. '
+                  'Yalnızca telefondaki veriler silinsin mi?',
+              evet: 'Telefondan sil');
+          if (!yerel) return;
+          await _haritalariSil();
+        }
+      } else {
+        try {
+          await _haritalariSil();
+        } catch (_) {} // harita eklentisi hatası veri silmeyi engellemesin
       }
-      await sunucu.oturum();
-      // Önce cihazdaki çevrimdışı haritaları sil. Eklenti hatası olursa
-      // sunucu hesabı henüz kalıcı olarak silinmemiş olsun.
-      for (final bolge in await getListOfRegions()) {
-        await deleteOfflineRegion(bolge.id);
-      }
-      // Kullanıcı klasöründeki Storage nesneleri SQL değil Storage API ile silinir.
-      await sunucu.fotoKlasoruSil();
-      await sunucu.rpc('hesabimi_sil');
       // Auth kaydı silindi; silinmiş JWT bellekte tutulmamalı.
       sunucu.oturumBilgisiniTemizle();
       // Yerel fotoğraflar, sürüş izleri ve ayarlar tek işlemde temizlenir.
@@ -188,6 +207,12 @@ class _ProfilSekmesiState extends State<ProfilSekmesi> {
           MaterialPageRoute(builder: (_) => const Tanitim()), (_) => false);
     } catch (e) {
       if (mounted) bildir(context, hataYazisi(e));
+    }
+  }
+
+  Future<void> _haritalariSil() async {
+    for (final bolge in await getListOfRegions()) {
+      await deleteOfflineRegion(bolge.id);
     }
   }
 

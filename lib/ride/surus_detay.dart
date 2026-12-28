@@ -57,6 +57,7 @@ class _SurusDetayState extends State<SurusDetay> {
 
   void _haritaHazir(MapLibreMapController c) {
     _harita = c;
+    _stilHazir = false;
     _kameraAyarla();
   }
 
@@ -178,13 +179,12 @@ class _SurusDetayState extends State<SurusDetay> {
             borderRadius: BorderRadius.circular(18),
             child: iz.length < 2
                 ? const Center(child: Text('Bu sürüşte haritada gösterilecek iz yok.'))
-                : MapLibreMap(
-                    styleString: haritaStili(),
-                    initialCameraPosition: CameraPosition(target: iz[iz.length ~/ 2], zoom: 13),
-                    onMapCreated: _haritaHazir,
-                    onStyleLoadedCallback: _stilYuklendi,
-                    compassEnabled: true,
-                    myLocationEnabled: false,
+                : Harita(
+                    merkez: iz[iz.length ~/ 2],
+                    zoom: 13,
+                    olustu: _haritaHazir,
+                    stilHazir: _stilYuklendi,
+                    jestOncelikli: true,
                   ),
           ),
         ),
