@@ -6,6 +6,8 @@ import 'package:image_picker/image_picker.dart';
 import '../core/kadansas_ui.dart';
 import '../core/tema.dart';
 import 'bisiklet_cizimi.dart';
+import 'garaj_3d_gorunum.dart';
+import 'garaj_3d_sahne.dart';
 import 'garaj_model.dart';
 
 const _garajDemoAileleri = <GarajSecenek>[
@@ -55,13 +57,14 @@ class _GarajEkraniState extends State<GarajEkrani> {
     if (mounted) setState(() => _bisikletler = GarajVeri.bisikletler);
   }
 
-  Future<void> _editorAc({GarajBisikleti? bisiklet, bool fotografDemo = false}) async {
+  Future<void> _editorAc({GarajBisikleti? bisiklet, bool fotografDemo = false, bool yolBisikleti = false}) async {
     final sonuc = await Navigator.push<GarajBisikleti>(
       context,
       MaterialPageRoute(
         builder: (_) => BisikletDuzenleyici(
           mevcut: bisiklet,
           fotografDemo: fotografDemo,
+          yolBisikleti: yolBisikleti,
           ilkBisiklet: _bisikletler.isEmpty,
         ),
       ),
@@ -132,6 +135,17 @@ class _GarajEkraniState extends State<GarajEkrani> {
                   const SizedBox(height: 14),
                   FilledButton.icon(
                     style: FilledButton.styleFrom(backgroundColor: amber, foregroundColor: asfalt),
+                    onPressed: () => _editorAc(yolBisikleti: true),
+                    icon: const Icon(Icons.threed_rotation),
+                    label: const Text('3B yol bisikleti tasarla'),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: asfalt,
+                      side: const BorderSide(color: Colors.white, width: 1.2),
+                    ),
                     onPressed: () => _editorAc(fotografDemo: true),
                     icon: const Icon(Icons.photo_camera_outlined),
                     label: const Text('Fotoğrafla başla · DEMO'),
@@ -176,7 +190,7 @@ class _GarajEkraniState extends State<GarajEkrani> {
             for (final b in _bisikletler) _bisikletKarti(b),
             const SizedBox(height: 12),
             const Text(
-              'Not: Garajın bu ilk sürümü 2B önizleme kullanır. Fotoğraf eşleştirme DEMO’dur; fotoğraftan birebir 3B model çıkarılmaz.',
+              'Not: 3B önizleme şimdilik yarış yol bisikletinde var; diğer tipler 2B şema kullanır. Fotoğraf eşleştirme DEMO’dur; fotoğraftan birebir 3B model çıkarılmaz.',
               style: TextStyle(color: gri, fontSize: 12, height: 1.35),
             ),
           ],
@@ -223,7 +237,7 @@ class _GarajEkraniState extends State<GarajEkrani> {
                       children: [
                         Text(b.ad, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
                         const SizedBox(height: 3),
-                        Text(_secenekAdi(garajBisikletTipleri, b.tip), style: const TextStyle(color: gri, fontSize: 12)),
+                        Text('${_secenekAdi(garajBisikletTipleri, b.tip)}${garaj3dVar(b.tip) ? ' · 3B' : ''}', style: const TextStyle(color: gri, fontSize: 12)),
                         const SizedBox(height: 3),
                         Text(_kaynakAdi(b.kaynak), style: const TextStyle(color: gri, fontSize: 11)),
                         const SizedBox(height: 8),
@@ -262,11 +276,13 @@ String _kaynakAdi(String kaynak) => switch (kaynak) {
 };
 
 class BisikletDuzenleyici extends StatefulWidget {
-  const BisikletDuzenleyici({super.key, this.mevcut, this.fotografDemo = false, this.ilkBisiklet = false});
+  const BisikletDuzenleyici({super.key, this.mevcut, this.fotografDemo = false, this.ilkBisiklet = false, this.yolBisikleti = false});
 
   final GarajBisikleti? mevcut;
   final bool fotografDemo;
   final bool ilkBisiklet;
+  /// Yeni tasarım 3B modele uyan yol bisikleti parçalarıyla başlar.
+  final bool yolBisikleti;
 
   @override
   State<BisikletDuzenleyici> createState() => _BisikletDuzenleyiciState();
@@ -281,21 +297,24 @@ class _BisikletDuzenleyiciState extends State<BisikletDuzenleyici> {
   late List<String> _aksesuarlar;
   XFile? _fotograf;
   bool _kaydediyor = false;
+  late String _yuzey;
+  bool _ucBoyut = true;
 
   @override
   void initState() {
     super.initState();
     final b = widget.mevcut;
+    final yol = widget.yolBisikleti && b == null;
     _ad = TextEditingController(text: b?.ad ?? 'Yeni bisiklet');
-    _tip = b?.tip ?? 'city_hybrid';
+    _tip = b?.tip ?? (yol ? 'road_race' : 'city_hybrid');
     _kadroRengi = b?.kadroRengi ?? '#4D83C5';
     _ikincilRenk = b?.ikincilRenk ?? '#F1CF9B';
     _jantRengi = b?.jantRengi ?? '#D4D8DE';
     _yanakRengi = b?.yanakRengi ?? '#252A32';
     _gidonBandiRengi = b?.gidonBandiRengi ?? '#252A32';
     _seleRengi = b?.seleRengi ?? '#252A32';
-    _gidon = b?.gidon ?? 'flat';
-    _sele = b?.sele ?? 'comfort';
+    _gidon = b?.gidon ?? (yol ? 'drop' : 'flat');
+    _sele = b?.sele ?? (yol ? 'race' : 'comfort');
     _teker = b?.teker ?? '700c';
     _fren = b?.fren ?? 'disc_mech';
     _jantTipi = b?.jantTipi ?? 'spoked';
@@ -305,6 +324,8 @@ class _BisikletDuzenleyiciState extends State<BisikletDuzenleyici> {
     _kaynak = b?.kaynak ?? 'dream';
     _fotografDemoKullanildi = b?.fotografDemoKullanildi ?? false;
     _aksesuarlar = [...?b?.aksesuarlar];
+    if (yol) _aksesuarlar.add('bottle');
+    _yuzey = b?.yuzey ?? 'gloss';
     if (widget.fotografDemo && b == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _fotografMenu();
@@ -361,6 +382,32 @@ class _BisikletDuzenleyiciState extends State<BisikletDuzenleyici> {
     ];
   }
 
+  /// Ekrandaki seçimlerin anlık hali; önizleme ve kayıt aynı veriyi kullanır.
+  GarajBisikleti get _taslak => GarajBisikleti(
+        id: widget.mevcut?.id ?? 'taslak',
+        ad: _ad.text,
+        tip: _tip,
+        kadroRengi: _kadroRengi,
+        ikincilRenk: _ikincilRenk,
+        jantRengi: _jantRengi,
+        yanakRengi: _yanakRengi,
+        gidonBandiRengi: _gidonBandiRengi,
+        seleRengi: _seleRengi,
+        jantTipi: _jantTipi,
+        masaTipi: _masaTipi,
+        aktarma: _aktarma,
+        pedal: _pedal,
+        gidon: _gidon,
+        sele: _sele,
+        teker: _teker,
+        fren: _fren,
+        aksesuarlar: List.of(_aksesuarlar),
+        ana: widget.mevcut?.ana ?? widget.ilkBisiklet,
+        kaynak: _kaynak,
+        fotografDemoKullanildi: _fotografDemoKullanildi,
+        yuzey: _yuzey,
+      );
+
   Future<void> _kaydet() async {
     final isim = _ad.text.trim();
     if (isim.isEmpty) {
@@ -369,77 +416,164 @@ class _BisikletDuzenleyiciState extends State<BisikletDuzenleyici> {
     }
     setState(() => _kaydediyor = true);
     final onceki = widget.mevcut;
-    final bike = GarajBisikleti(
+    final simdi = DateTime.now().toIso8601String();
+    final bike = _taslak.copyWith(
       id: onceki?.id ?? DateTime.now().microsecondsSinceEpoch.toString(),
       ad: isim,
-      tip: _tip,
-      kadroRengi: _kadroRengi,
-      ikincilRenk: _ikincilRenk,
-      jantRengi: _jantRengi,
-      yanakRengi: _yanakRengi,
-      gidonBandiRengi: _gidonBandiRengi,
-      seleRengi: _seleRengi,
-      jantTipi: _jantTipi,
-      masaTipi: _masaTipi,
-      aktarma: _aktarma,
-      pedal: _pedal,
-      gidon: _gidon,
-      sele: _sele,
-      teker: _teker,
-      fren: _fren,
-      aksesuarlar: _aksesuarlar,
-      ana: onceki?.ana ?? widget.ilkBisiklet,
-      kaynak: _kaynak,
-      fotografDemoKullanildi: _fotografDemoKullanildi,
-      olusturulma: onceki?.olusturulma.isNotEmpty == true ? onceki!.olusturulma : DateTime.now().toIso8601String(),
-      guncellenme: DateTime.now().toIso8601String(),
-      semaSurumu: 1,
+      olusturulma: onceki?.olusturulma.isNotEmpty == true ? onceki!.olusturulma : simdi,
+      guncellenme: simdi,
     );
     if (mounted) Navigator.pop(context, bike);
+  }
+
+  Widget _onizleme(double yukseklik) {
+    final taslak = _taslak;
+    final ucBoyutVar = garaj3dVar(_tip);
+    final ucBoyut = ucBoyutVar && _ucBoyut;
+    final saydamVar = ucBoyut && garaj3dSaydamlar(taslak).isNotEmpty;
+    return Container(
+      height: yukseklik,
+      margin: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+      decoration: BoxDecoration(
+        color: kagit,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: asfalt, width: 1.6),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 6, 8, 0),
+            child: Row(children: [
+              Expanded(
+                child: Text(
+                  saydamVar ? 'Saydam parçanın 3B modeli henüz yok' : (ucBoyut ? '3B önizleme' : '2B şema'),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
+                ),
+              ),
+              if (ucBoyutVar) ...[
+                ChoiceChip(
+                  label: const Text('3B'),
+                  selected: _ucBoyut,
+                  visualDensity: VisualDensity.compact,
+                  onSelected: (_) => setState(() => _ucBoyut = true),
+                ),
+                const SizedBox(width: 6),
+                ChoiceChip(
+                  label: const Text('2B'),
+                  selected: !_ucBoyut,
+                  visualDensity: VisualDensity.compact,
+                  onSelected: (_) => setState(() => _ucBoyut = false),
+                ),
+              ] else
+                TextButton(
+                  onPressed: () => setState(() {
+                    _tip = 'road_race';
+                    _ucBoyut = true;
+                  }),
+                  child: const Text('Yol bisikletine geç (3B)'),
+                ),
+            ]),
+          ),
+          Expanded(
+            child: ucBoyut
+                ? Garaj3dGorunum(bisiklet: taslak)
+                : Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: FittedBox(
+                      child: SizedBox(
+                        width: 340,
+                        child: BisikletCizimi(
+                          kadroRengi: _renk(_kadroRengi),
+                          ikincilRenk: _renk(_ikincilRenk),
+                          jantRengi: _renk(_jantRengi),
+                          yanakRengi: _renk(_yanakRengi),
+                          gidonBandiRengi: _renk(_gidonBandiRengi),
+                          seleRengi: _renk(_seleRengi),
+                          fren: _fren,
+                          jantTipi: _jantTipi,
+                          masaTipi: _masaTipi,
+                          aktarma: _aktarma,
+                          pedal: _pedal,
+                          tip: _tip,
+                          gidon: _gidon,
+                          sele: _sele,
+                          teker: _teker,
+                          aksesuarlar: List.of(_aksesuarlar),
+                        ),
+                      ),
+                    ),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _eksikBilgisi() {
+    final taslak = _taslak;
+    final saydam = garaj3dSaydamlar(taslak);
+    final yok = garaj3dGorunmeyenler(taslak);
+    if (!garaj3dVar(_tip) || !_ucBoyut || (saydam.isEmpty && yok.isEmpty)) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Text(
+        [
+          if (saydam.isNotEmpty) '3B modeli henüz olmayanlar (standart parça saydam gösterilir): ${saydam.join(', ')}.',
+          if (yok.isNotEmpty) '3B’de gösterilmeyenler: ${yok.join(', ')}.',
+          'Seçimlerin yine kaydedilir.',
+        ].join('\n'),
+        style: const TextStyle(color: gri, fontSize: 12, height: 1.35),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: Text(widget.mevcut == null ? 'Bisiklet oluştur' : 'Bisikleti düzenle')),
-        body: ListView(
+        body: LayoutBuilder(
+          builder: (context, alan) {
+            // Klavye açıkken veya çok kısa ekranda önizleme gizlenir.
+            final goster = alan.maxHeight >= 420;
+            final yukseklik = (alan.maxHeight * 0.44).clamp(210.0, 380.0).toDouble();
+            return Column(
+              children: [
+                Visibility(
+                  visible: goster,
+                  maintainState: true,
+                  child: _onizleme(yukseklik),
+                ),
+                Expanded(child: _secenekListesi()),
+              ],
+            );
+          },
+        ),
+        bottomNavigationBar: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
+            child: Row(children: [
+              OutlinedButton(onPressed: () => Navigator.pop(context), child: const Text('Vazgeç')),
+              const SizedBox(width: 10),
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: _kaydediyor ? null : _kaydet,
+                  icon: const Icon(Icons.save_outlined),
+                  label: Text(_kaydediyor ? 'Kaydediliyor…' : 'Garaja kaydet'),
+                ),
+              ),
+            ]),
+          ),
+        ),
+      );
+
+  Widget _secenekListesi() => ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
           children: [
-            const KadansasEyebrow('Garaj tasarımcısı'),
-            const SizedBox(height: 8),
-            KadansasPanel(
-              color: maviKoyu,
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Text('Önizleme', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 17)),
-                const SizedBox(height: 4),
-                Text('Bu bir 2B DEMO çizimidir; henüz gerçek 3B model değildir.', style: TextStyle(color: Colors.white.withOpacity(.88), fontSize: 12)),
-                const SizedBox(height: 10),
-                Container(
-                  decoration: BoxDecoration(color: kagit, borderRadius: BorderRadius.circular(14)),
-                  padding: const EdgeInsets.all(8),
-                  child: BisikletCizimi(
-                    kadroRengi: _renk(_kadroRengi),
-                    ikincilRenk: _renk(_ikincilRenk),
-                    jantRengi: _renk(_jantRengi),
-                    yanakRengi: _renk(_yanakRengi),
-                    gidonBandiRengi: _renk(_gidonBandiRengi),
-                    seleRengi: _renk(_seleRengi),
-                    fren: _fren,
-                    jantTipi: _jantTipi,
-                    masaTipi: _masaTipi,
-                    aktarma: _aktarma,
-                    pedal: _pedal,
-                    tip: _tip,
-                    gidon: _gidon,
-                    sele: _sele,
-                    teker: _teker,
-                    aksesuarlar: _aksesuarlar,
-                  ),
-                ),
-                const SizedBox(height: 7),
-                const Text('Seçim yaptıkça önizleme değişir.', style: TextStyle(color: Colors.white70, fontSize: 11)),
-              ]),
-            ),
-            const SizedBox(height: 16),
+            _eksikBilgisi(),
             const Text('Bu tasarım neyi temsil ediyor?', style: TextStyle(fontWeight: FontWeight.w800)),
             const SizedBox(height: 7),
             Wrap(spacing: 7, runSpacing: 4, children: [
@@ -523,6 +657,17 @@ class _BisikletDuzenleyiciState extends State<BisikletDuzenleyici> {
             const SizedBox(height: 6),
             _renkPaleti(_kadroRengi, (c) => _renkSec(false, c)),
             const SizedBox(height: 12),
+            const Text('Boya yüzeyi (3B önizlemede görünür)', style: TextStyle(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 6),
+            Wrap(spacing: 7, children: [
+              for (final y in const [('gloss', 'Parlak'), ('satin', 'Saten'), ('matte', 'Mat')])
+                ChoiceChip(
+                  label: Text(y.$2),
+                  selected: _yuzey == y.$1,
+                  onSelected: (_) => setState(() => _yuzey = y.$1),
+                ),
+            ]),
+            const SizedBox(height: 12),
             const Text('Maşa / detay rengi', style: TextStyle(fontWeight: FontWeight.w700)),
             const SizedBox(height: 6),
             _renkPaleti(_ikincilRenk, (c) => _renkSec(true, c)),
@@ -583,17 +728,10 @@ class _BisikletDuzenleyiciState extends State<BisikletDuzenleyici> {
                   ),
               ],
             ),
-            const SizedBox(height: 24),
-            FilledButton.icon(
-              onPressed: _kaydediyor ? null : _kaydet,
-              icon: const Icon(Icons.save_outlined),
-              label: Text(_kaydediyor ? 'Kaydediliyor…' : 'Bisikleti garaja kaydet'),
-            ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 16),
             const Text('Fotoğraf sunucuya gönderilmez ve Garaj kaydına eklenmez; yalnızca bu düzenleme ekranında geçici referans olarak görünür. Garajda seçtiğin parçalar, renkler ve fotoğraf DEMO kullanım bilgisi tutulur.', textAlign: TextAlign.center, style: TextStyle(color: gri, fontSize: 11, height: 1.35)),
           ],
-        ),
-      );
+        );
 
   Widget _secimAlani(String baslik, String secili, List<GarajSecenek> secenekler, ValueChanged<String> onChanged) =>
       DropdownButtonFormField<String>(

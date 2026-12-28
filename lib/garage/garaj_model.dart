@@ -3,7 +3,7 @@ import 'dart:convert';
 import '../core/depo.dart';
 
 /// Kullanıcının kendi bisikletini veya hayalindeki tasarımı temsil eder.
-/// Görsel önizleme şu an 2B şemadır; bu model daha sonra GLB/3B modele bağlanabilir.
+/// Yarış yol bisikleti 3B (GLB) önizlenir; diğer tipler 2B şema kullanır.
 class GarajBisikleti {
   const GarajBisikleti({
     required this.id,
@@ -30,6 +30,7 @@ class GarajBisikleti {
     this.olusturulma = '',
     this.guncellenme = '',
     this.semaSurumu = 1,
+    this.yuzey = 'gloss',
   });
 
   final String id;
@@ -58,6 +59,8 @@ class GarajBisikleti {
   final String olusturulma;
   final String guncellenme;
   final int semaSurumu;
+  /// Boya yüzeyi: gloss (parlak), satin (saten), matte (mat).
+  final String yuzey;
 
   GarajBisikleti copyWith({
     String? id,
@@ -84,6 +87,7 @@ class GarajBisikleti {
     String? olusturulma,
     String? guncellenme,
     int? semaSurumu,
+    String? yuzey,
   }) => GarajBisikleti(
         id: id ?? this.id,
         ad: ad ?? this.ad,
@@ -109,6 +113,7 @@ class GarajBisikleti {
         olusturulma: olusturulma ?? this.olusturulma,
         guncellenme: guncellenme ?? this.guncellenme,
         semaSurumu: semaSurumu ?? this.semaSurumu,
+        yuzey: yuzey ?? this.yuzey,
       );
 
   Map<String, dynamic> toJson() => {
@@ -136,6 +141,7 @@ class GarajBisikleti {
         'olusturulma': olusturulma,
         'guncellenme': guncellenme,
         'semaSurumu': semaSurumu,
+        'yuzey': yuzey,
       };
 
   factory GarajBisikleti.fromJson(Map<String, dynamic> j) => GarajBisikleti(
@@ -165,10 +171,14 @@ class GarajBisikleti {
         olusturulma: '${j['olusturulma'] ?? ''}',
         guncellenme: '${j['guncellenme'] ?? ''}',
         semaSurumu: j['semaSurumu'] is int ? j['semaSurumu'] as int : 1,
+        yuzey: _yuzeyDogrula('${j['yuzey'] ?? 'gloss'}'),
       );
 
   static String _kaynakDogrula(String value) =>
       const {'owned', 'dream', 'concept'}.contains(value) ? value : 'owned';
+
+  static String _yuzeyDogrula(String value) =>
+      const {'gloss', 'satin', 'matte'}.contains(value) ? value : 'gloss';
 
   static String _renkDogrula(String value) {
     final normalized = value.startsWith('#') ? value : '#$value';
