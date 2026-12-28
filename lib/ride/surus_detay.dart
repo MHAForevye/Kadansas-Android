@@ -7,10 +7,13 @@ import 'package:share_plus/share_plus.dart';
 
 import '../core/depo.dart';
 import '../core/tema.dart';
+import '../destek/paylasim_karti.dart';
 import '../map/harita.dart';
 import '../privacy/gizlilik.dart';
 import '../routing/paylas.dart';
 import '../routing/model.dart';
+import 'analiz.dart';
+import 'analiz_paneli.dart';
 
 class SurusDetay extends StatefulWidget {
   const SurusDetay({super.key, required this.id});
@@ -22,6 +25,8 @@ class SurusDetay extends StatefulWidget {
 
 class _SurusDetayState extends State<SurusDetay> {
   Map<String, dynamic>? _kayit;
+  List<Ornek> _ornekler = const [];
+  SurusAnalizi _analiz = SurusAnalizi.hesapla(const []);
   MapLibreMapController? _harita;
   bool _stilHazir = false, _yukleniyor = true, _paylasiyor = false, _cizildi = false;
   List<LatLng> get _iz => (_kayit?['iz'] as List? ?? [])
@@ -37,7 +42,13 @@ class _SurusDetayState extends State<SurusDetay> {
   Future<void> _yukle() async {
     final veri = await depo.surusOku(widget.id);
     if (!mounted) return;
+    var ornekler = const <Ornek>[];
+    try {
+      ornekler = Ornek.liste(veri?['ornekler']);
+    } catch (_) {} // bozuk analiz verisi sürüşü gizlemesin
     setState(() {
+      _ornekler = ornekler;
+      _analiz = SurusAnalizi.hesapla(ornekler);
       _kayit = veri;
       _yukleniyor = false;
     });
@@ -149,6 +160,13 @@ class _SurusDetayState extends State<SurusDetay> {
               icon: const Icon(Icons.file_download_outlined),
               label: Text(_paylasiyor ? 'GPX hazırlanıyor…' : 'GPX olarak dışa aktar'),
             ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: iz.length < 2 ? null : () => gorselPaylasimAc(context,
+                  ad: '${k['rota_adi'] ?? 'Serbest sürüş'}', iz: iz, mesafeM: mesafeM, sureS: sureS),
+              icon: const Icon(Icons.image_outlined),
+              label: const Text('Görsel olarak paylaş'),
+            ),
             const SizedBox(height: 4),
             const Text('Paylaşılan GPX dosyasından ayarlı ev bölgen çıkarılır.', style: TextStyle(fontSize: 12, color: gri)),
           ],
@@ -169,6 +187,12 @@ class _SurusDetayState extends State<SurusDetay> {
                     myLocationEnabled: false,
                   ),
           ),
+        ),
+        const SizedBox(height: 8),
+        AnalizPaneli(
+          analiz: _analiz,
+          ornekler: _ornekler,
+          molaSn: (k['mola_s'] as num? ?? 0).toDouble(),
         ),
       ]),
     );

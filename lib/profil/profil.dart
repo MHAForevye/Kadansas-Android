@@ -6,9 +6,12 @@ import '../core/depo.dart';
 import '../core/kadansas_ui.dart';
 import '../core/tema.dart';
 import '../data/sunucu.dart';
+import '../destek/ekranlar.dart';
+import '../destek/servis.dart';
 import 'anket.dart';
 import 'ev_sec.dart';
 import 'metinler.dart';
+import 'bildirimler.dart';
 import 'tanitim.dart';
 
 class ProfilSekmesi extends StatefulWidget {
@@ -135,6 +138,9 @@ class _ProfilSekmesiState extends State<ProfilSekmesi> {
     setState(() => _bulutMesgul = true);
     try {
       await sunucu.epostaIleGiris(email, parola);
+      await depo.yaz('ds_envanter', null);
+      destek.sifirla(); // önceki hesabın hediyeleri görünmesin
+      await destek.yukle();
       final indirilen = await sunucu.surusYedekleriniEsitle();
       if (mounted) setState(() => _yedekDurum =
           'Hesaba giriş yapıldı. $indirilen sürüş buluttan geri yüklendi; bu telefondaki kayıtlar da yedeklendi.');
@@ -181,6 +187,7 @@ class _ProfilSekmesiState extends State<ProfilSekmesi> {
       sunucu.oturumBilgisiniTemizle();
       // Yerel fotoğraflar, sürüş izleri ve ayarlar tek işlemde temizlenir.
       await depo.herSeyiSil();
+      destek.sifirla();
       if (!mounted) return;
       Navigator.pushAndRemoveUntil(context,
           MaterialPageRoute(builder: (_) => const Tanitim()), (_) => false);
@@ -226,6 +233,7 @@ class _ProfilSekmesiState extends State<ProfilSekmesi> {
             onSubmitted: (_) => _adKaydet(),
           ),
           if (_guven != null) Text(_guven!),
+          const ProfilDestekBolumu(),
           const Anket(),
           const SizedBox(height: 16),
           Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(
@@ -279,6 +287,11 @@ class _ProfilSekmesiState extends State<ProfilSekmesi> {
                 ? 'Ayarlanmadı: paylaşımda evin görünebilir'
                 : 'Ayarlı, paylaşımlardan gizleniyor'),
             onTap: () => _sayfa(const EvSec()),
+          ),
+          ListTile(
+            leading: const Icon(Icons.notifications_outlined),
+            title: const Text('Bildirimler ve haftalık hedef'),
+            onTap: () => _sayfa(const Bildirimler()),
           ),
           SwitchListTile(
             secondary: const KadansasIcon('audio', size: 28),

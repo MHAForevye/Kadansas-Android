@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
 import '../album/album.dart';
 import '../core/depo.dart';
+import '../core/geo.dart';
 import '../core/kadansas_ui.dart';
 import '../core/tema.dart';
 import '../crossings/gecit.dart';
@@ -37,6 +41,11 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
   LatLng? _ben;
 
   final _arama = TextEditingController();
+  final _odak = FocusNode();
+  Timer? _bekleme;
+  int _aramaNo = 0; // eski cevaplar yenisinin üstüne yazmasın
+  List<Yer> _oneriler = [];
+  bool _araDurakModu = false, _ortalandi = false;
   List<Nokta> _duraklar = []; // sonuncusu varış
   List<Nokta> _istasyonlar = [];
   List<SunucuGecit> _gecitler = [];
@@ -47,27 +56,42 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
   @override
   void initState() {
     super.initState();
+    _odak.addListener(_odakDegisti);
     _konumBul();
+  }
+
+  void _odakDegisti() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    _bekleme?.cancel();
+    _odak.removeListener(_odakDegisti);
+    _odak.dispose();
     _arama.dispose();
     super.dispose();
   }
 
   Future<void> _konumBul() async {
     try {
-      final p = await simdikiKonum();
+      final k = await rotaKonumu();
       if (!mounted) return;
       setState(() {
-        _ben = konumdan(p);
+        _ben = konumdan(k.konum);
         _konumVar = true;
       });
       _c?.animateCamera(CameraUpdate.newLatLngZoom(_ben!, 15));
+      _eskiKonumUyar(k.eski);
     } catch (e) {
       if (mounted) bildir(context, hataYazisi(e));
     }
+  }
+
+  void _eskiKonumUyar(Duration? eski) {
+    if (eski == null || !mounted) return;
+    bildir(context,
+        'GPS zayıf: ${yasYazisi(eski.inSeconds)} alınan son konum kullanıldı.');
   }
 
   void _ciz() {
@@ -112,17 +136,37 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
     }
   }
 
-  void _durakEkle(Nokta n, {bool varis = false}) {
+  /// Yeni hedef eskisinin yerine geçer; ara duraklar korunur.
+  void _hedefSec(Nokta n) {
     setState(() {
-      if (varis || _duraklar.isEmpty) {
-        _duraklar = [..._duraklar, n];
-      } else {
-        // Ara durak, varıştan önce gelir.
-        _duraklar = [..._duraklar]..insert(_duraklar.length - 1, n);
-      }
+      _duraklar = [
+        if (_duraklar.isNotEmpty)
+          ..._duraklar.sublist(0, _duraklar.length - 1),
+        n,
+      ];
       _secenekler = [];
+      _secili = 0;
     });
     _ciz();
+  }
+
+  /// Ara durak varıştan önce gelir. Henüz hedef yoksa hedef olur.
+  void _araDurakEkle(Nokta n) {
+    if (_duraklar.isEmpty) {
+      _hedefSec(n);
+      return;
+    }
+    setState(() {
+      _duraklar = [..._duraklar]..insert(_duraklar.length - 1, n);
+      _secenekler = [];
+      _secili = 0;
+    });
+    _ciz();
+  }
+
+  void _araDurakAramasi() {
+    setState(() => _araDurakModu = true);
+    _odak.requestFocus();
   }
 
   void _temizle() {
@@ -134,9 +178,92 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
     _ciz();
   }
 
+  /// Arama sonuçları buraya göre sıralanır.
+  Future<LatLng?> _aramaMerkezi() async {
+    try {
+      final p = await Geolocator.getLastKnownPosition();
+      if (p != null) return konumdan(p);
+    } catch (_) {}
+    if (_ben != null) return _ben;
+    // Konum yoksa haritada bakılan yer (yeterince yakınlaşılmışsa).
+    final k = _c?.cameraPosition;
+    return k != null && k.zoom >= 10 ? k.target : null;
+  }
+
+  void _onerileriKapat() {
+    _bekleme?.cancel();
+    _aramaNo++;
+    if (mounted) setState(() => _oneriler = []);
+  }
+
+  void _aramaKapat() {
+    _onerileriKapat();
+    _arama.clear();
+    _odak.unfocus();
+    setState(() => _araDurakModu = false);
+  }
+
+  /// Yazdıkça: kayıtlı noktalar hemen, internet önerileri kısa beklemeyle.
+  void _yaziDegisti(String metin) {
+    _bekleme?.cancel();
+    final no = ++_aramaNo;
+    final q = metin.trim();
+    setState(() => _oneriler = kayitliYerler(q, depo.noktalar, _ben));
+    if (q.length < 3) return;
+    _bekleme = Timer(const Duration(milliseconds: 400), () async {
+      final ben = await _aramaMerkezi();
+      try {
+        final internet = await oneriGetir(q, ben);
+        if (!mounted || no != _aramaNo) return;
+        setState(() => _oneriler = kayitlilarOnce(
+            kayitliYerler(q, depo.noktalar, ben), internet));
+      } catch (_) {
+        // Öneri alınamazsa "ara" tuşuyla tam arama yine yapılabilir.
+      }
+    });
+  }
+
+  void _yerSecildi(Yer y) {
+    final araDurak = _araDurakModu;
+    _aramaKapat();
+    final n = y.kayit ?? Nokta(yeniKimlik(), 'hedef', y.ad, y.konum);
+    if (araDurak) {
+      _araDurakEkle(n);
+    } else {
+      _hedefSec(n);
+    }
+    _c?.animateCamera(CameraUpdate.newLatLngZoom(y.konum, 15));
+  }
+
+  Widget _yerSatiri(Yer y, LatLng? ben, VoidCallback sec) => ListTile(
+        leading: y.kayit != null
+            ? const Icon(Icons.bookmark, color: maviKoyu, size: 30)
+            : const KadansasIcon('location', size: 30),
+        title: Text(y.ad, maxLines: 2, overflow: TextOverflow.ellipsis),
+        subtitle: Text(
+            [
+              if (ben != null) mesafeYazisi(mesafe(ben, y.konum)),
+              if (y.adres.isNotEmpty) y.adres,
+            ].join(' · '),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis),
+        onTap: sec,
+      );
+
   Future<void> _ara(String metin) => _calistir(() async {
-        if (metin.trim().isEmpty) return;
-        final sonuc = await yerAra(metin.trim(), _ben);
+        final q = metin.trim();
+        if (q.isEmpty) return;
+        _onerileriKapat();
+        final ben = await _aramaMerkezi();
+        final kayitli = kayitliYerler(q, depo.noktalar, ben);
+        var internet = <Yer>[];
+        try {
+          internet = await yerAra(q, ben);
+        } catch (_) {
+          // İnternet yoksa kayıtlı noktalar yine seçilebilsin.
+          if (kayitli.isEmpty) rethrow;
+        }
+        final sonuc = kayitlilarOnce(kayitli, internet);
         if (!mounted) return;
         if (sonuc.isEmpty) {
           bildir(context, 'Sonuç bulunamadı.');
@@ -144,26 +271,48 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
         }
         final secilen = await showModalBottomSheet<Yer>(
           context: context,
-          builder: (s) => ListView(children: [
-            for (final y in sonuc)
-              ListTile(
-                leading: const KadansasIcon('location', size: 30),
-                title: Text(y.ad, maxLines: 2, overflow: TextOverflow.ellipsis),
-                onTap: () => Navigator.pop(s, y),
-              )
-          ]),
+          builder: (s) => SafeArea(
+            child: ListView(children: [
+              for (final y in sonuc)
+                _yerSatiri(y, ben, () => Navigator.pop(s, y))
+            ]),
+          ),
         );
-        if (secilen == null) return;
-        _durakEkle(
-            Nokta(yeniKimlik(), 'hedef', secilen.ad.split(',').first,
-                secilen.konum),
-            varis: true);
-        _c?.animateCamera(CameraUpdate.newLatLngZoom(secilen.konum, 15));
+        if (secilen != null && mounted) _yerSecildi(secilen);
       });
 
+  /// Nokta adı sorar. null = vazgeçildi.
+  Future<String?> _adSor(String baslik, String ilk) {
+    var ad = ilk;
+    return showDialog<String>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(baslik),
+        content: TextFormField(
+          initialValue: ilk,
+          autofocus: true,
+          maxLength: 40,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: const InputDecoration(labelText: 'Ad'),
+          onChanged: (v) => ad = v,
+          onFieldSubmitted: (v) => Navigator.pop(c, v.trim()),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(c), child: const Text('Vazgeç')),
+          FilledButton(
+              onPressed: () => Navigator.pop(c, ad.trim()),
+              child: const Text('Kaydet')),
+        ],
+      ),
+    );
+  }
+
   Future<void> _uzunBasma(LatLng p) async {
+    _odak.unfocus();
     final secim = await showModalBottomSheet<String>(
       context: context,
+      isScrollControlled: true,
       builder: (s) => SafeArea(
         child: ListView(shrinkWrap: true, children: [
           ListTile(
@@ -183,16 +332,18 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
         ]),
       ),
     );
-    if (secim == null) return;
+    if (secim == null || !mounted) return;
     if (secim == 'git') {
-      _durakEkle(Nokta(yeniKimlik(), 'hedef', 'Haritada seçilen yer', p),
-          varis: true);
+      _hedefSec(Nokta(yeniKimlik(), 'hedef', 'Haritada seçilen yer', p));
     } else if (secim == 'durak') {
-      _durakEkle(Nokta(yeniKimlik(), 'hedef', 'Ara durak', p));
+      _araDurakEkle(Nokta(yeniKimlik(), 'hedef', 'Ara durak', p));
     } else {
+      final ad = await _adSor('${noktaAdlari[secim]} adı', '');
+      if (ad == null || !mounted) return;
       await depo.noktaEkle(Nokta('${depo.cihaz.substring(0, 6)}${yeniKimlik()}',
-          secim, noktaAdlari[secim]!, p));
+          secim, ad.isEmpty ? noktaAdlari[secim]! : ad, p));
       _ciz();
+      if (mounted) bildir(context, 'Nokta kaydedildi; aramada en üstte çıkar.');
     }
   }
 
@@ -246,9 +397,14 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
     final kendi = depo.noktalar.any((x) => x.id == n.id);
     final secim = await showModalBottomSheet<String>(
       context: context,
+      isScrollControlled: true,
       builder: (s) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           ListTile(title: Text(n.ad), subtitle: Text(noktaAdlari[n.tur] ?? '')),
+          ListTile(
+              leading: const KadansasIcon('goal', size: 28),
+              title: const Text('Buraya git'),
+              onTap: () => Navigator.pop(s, 'git')),
           ListTile(
               leading: const KadansasIcon('location', size: 28),
               title: const Text('Rotaya durak ekle'),
@@ -259,6 +415,11 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
               onTap: () => Navigator.pop(s, 'album')),
           if (kendi)
             ListTile(
+                leading: const Icon(Icons.edit_outlined),
+                title: const Text('Adını değiştir'),
+                onTap: () => Navigator.pop(s, 'ad')),
+          if (kendi)
+            ListTile(
                 leading: const Icon(Icons.delete_outline),
                 title: const Text('Noktayı sil'),
                 onTap: () => Navigator.pop(s, 'sil')),
@@ -266,8 +427,14 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
       ),
     );
     if (!mounted) return;
-    if (secim == 'durak') {
-      _durakEkle(n);
+    if (secim == 'git') {
+      _hedefSec(n);
+    } else if (secim == 'durak') {
+      _araDurakEkle(n);
+    } else if (secim == 'ad') {
+      final ad = await _adSor('Nokta adı', n.ad);
+      if (ad == null || ad.isEmpty) return;
+      await depo.noktaAdDegistir(n.id, ad);
     } else if (secim == 'album') {
       await Navigator.push(
           context,
@@ -316,17 +483,20 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
   }
 
   Future<void> _planla() => _calistir(() async {
-        final p = await simdikiKonum();
+        final duraklar = _duraklar;
+        final son = await rotaKonumu();
+        final p = son.konum;
         if (!mounted) return;
+        _eskiKonumUyar(son.eski);
         setState(() {
           _ben = konumdan(p);
           _konumVar = true;
         });
         final r = await planla(
           konumdan(p),
-          [for (final d in _duraklar) d.yer],
+          [for (final d in duraklar) d.yer],
           istasyonlar: [
-            for (final d in _duraklar)
+            for (final d in duraklar)
               if (noktaAdlari.containsKey(d.tur)) d
           ],
           kopruluSor: () async {
@@ -336,9 +506,10 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
                 evet: 'Göster');
           },
         );
-        if (!mounted) return;
+        // Hesap sürerken hedef değiştiyse eski sonucu gösterme.
+        if (!mounted || !identical(duraklar, _duraklar)) return;
         setState(() {
-          _secenekler = [for (final x in r) x.kopya(ad: _duraklar.last.ad)];
+          _secenekler = [for (final x in r) x.kopya(ad: duraklar.last.ad)];
           _secili = 0;
         });
         _ciz();
@@ -406,7 +577,11 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
         if (evde(_ben ?? r.cizgi.first))
           const Text('Gizlilik: rota ev bölgenin kenarından başlar.',
               style: TextStyle(fontSize: 12)),
-        const SizedBox(height: 8),
+        TextButton.icon(
+          icon: const Icon(Icons.add_location_alt_outlined),
+          label: const Text('Ara durak ekle'),
+          onPressed: _araDurakAramasi,
+        ),
         SizedBox(
           width: double.infinity,
           child: FilledButton.icon(
@@ -458,7 +633,9 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
         Wrap(spacing: 8, children: [
           for (final d in _duraklar)
             InputChip(
-              label: Text(d.ad, overflow: TextOverflow.ellipsis),
+              label: Text(
+                  '${identical(d, _duraklar.last) ? 'Hedef' : 'Ara'}: ${d.ad}',
+                  overflow: TextOverflow.ellipsis),
               onDeleted: () {
                 setState(() => _duraklar =
                     _duraklar.where((x) => !identical(x, d)).toList());
@@ -466,7 +643,11 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
               },
             ),
         ]),
-        const SizedBox(height: 8),
+        TextButton.icon(
+          icon: const Icon(Icons.add_location_alt_outlined),
+          label: const Text('Ara durak ekle'),
+          onPressed: _araDurakAramasi,
+        ),
         FilledButton(
           style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
           onPressed: _planla,
@@ -499,12 +680,22 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
           child: TextField(
             controller: _arama,
+            focusNode: _odak,
             textInputAction: TextInputAction.search,
+            onChanged: _yaziDegisti,
             onSubmitted: _ara,
-            decoration: const InputDecoration(
-              hintText: 'Nereye?',
-              prefixIcon: Padding(padding: const EdgeInsets.all(10), child: KadansasIcon('location', size: 24)),
-              border: OutlineInputBorder(
+            decoration: InputDecoration(
+              hintText: _araDurakModu ? 'Ara durak nerede?' : 'Nereye?',
+              prefixIcon: const Padding(
+                  padding: EdgeInsets.all(10),
+                  child: KadansasIcon('location', size: 24)),
+              suffixIcon: _odak.hasFocus || _arama.text.isNotEmpty
+                  ? IconButton(
+                      tooltip: 'Aramayı kapat',
+                      icon: const Icon(Icons.close),
+                      onPressed: _aramaKapat)
+                  : null,
+              border: const OutlineInputBorder(
                   borderRadius: BorderRadius.all(Radius.circular(16))),
               isDense: true,
             ),
@@ -520,13 +711,16 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
               uzunBasma: _uzunBasma,
               olustu: (c) {
                 _c = c;
+                _stilHazir = false;
                 c.onCircleTapped.add(_daireDokunuldu);
               },
               stilHazir: () {
                 _stilHazir = true;
-                if (_ben != null) {
+                // Yalnızca ilk açılışta ortala; tema değişince yer korunur.
+                if (!_ortalandi && _ben != null) {
                   _c?.moveCamera(CameraUpdate.newLatLngZoom(_ben!, 15));
                 }
+                _ortalandi = true;
                 _ciz();
               },
             ),
@@ -539,8 +733,20 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
                 child: const KadansasIcon('gps', size: 28),
               ),
             ),
+            if (_oneriler.isNotEmpty)
+              Positioned.fill(
+                child: Material(
+                  color: kagit,
+                  child: ListView(padding: EdgeInsets.zero, children: [
+                    for (final y in _oneriler)
+                      _yerSatiri(y, _ben, () => _yerSecildi(y))
+                  ]),
+                ),
+              ),
           ]),
         ),
-        Padding(padding: const EdgeInsets.all(12), child: _altPanel()),
+        // Klavye açıkken haritaya ve önerilere yer kalsın.
+        if (!_odak.hasFocus)
+          Padding(padding: const EdgeInsets.all(12), child: _altPanel()),
       ]);
 }

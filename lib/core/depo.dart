@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../routing/model.dart';
 import 'geo.dart';
+import 'yerel.dart';
 
 /// Telefonda saklanan her şey. Ev bölgesi buradan dışarı çıkmaz.
 class Depo extends ChangeNotifier {
@@ -110,6 +111,14 @@ class Depo extends ChangeNotifier {
     await _listeYaz('noktalar', _liste('noktalar')..add(n.toJson()));
   }
 
+  Future<void> noktaAdDegistir(String id, String ad) async {
+    final l = _liste('noktalar');
+    for (final e in l) {
+      if (e['id'] == id) e['ad'] = ad;
+    }
+    await _listeYaz('noktalar', l);
+  }
+
   Future<void> noktaSil(String id) async {
     await _listeYaz(
         'noktalar', _liste('noktalar')..removeWhere((e) => e['id'] == id));
@@ -127,6 +136,7 @@ class Depo extends ChangeNotifier {
     await tmp.writeAsString(jsonEncode(veri), flush: true);
     // Android/Linux rename atomik olarak hedef dosyanın yerini alır.
     await tmp.rename(file.path);
+    await yerel('yenile');
   }
 
   Future<Map<String, dynamic>?> aktifSurusOku() async {
@@ -144,6 +154,7 @@ class Depo extends ChangeNotifier {
       final file = await _surusDosyasi('aktif_surus.json');
       if (await file.exists()) await file.delete();
     } catch (_) {}
+    await yerel('yenile');
   }
 
   List<Map<String, dynamic>> get surusler => _liste('surus_gecmisi');
@@ -162,6 +173,7 @@ class Depo extends ChangeNotifier {
     // Tamamlanmış sürüşleri kendiliğinden silme. Silme yalnızca kullanıcı
     // açıkça sildiğinde yapılır; bulut yedeği ayrıca sunucuyla eşitlenir.
     await _listeYaz('surus_gecmisi', liste);
+    await yerel('yenile');
   }
 
   Future<Map<String, dynamic>?> surusOku(String id) async {
@@ -190,6 +202,7 @@ class Depo extends ChangeNotifier {
     final liste = surusler..removeWhere((e) => e['id'] == id);
     await _listeYaz('surus_gecmisi', liste);
     try { final f = await _surusDosyasi('surus_$id.json'); if (await f.exists()) await f.delete(); } catch (_) {}
+    await yerel('yenile');
   }
 
   // ---- albüm ----
@@ -224,6 +237,7 @@ class Depo extends ChangeNotifier {
         await entity.delete(recursive: true);
       }
     }
+    await yerel('kur');
     notifyListeners();
   }
 }

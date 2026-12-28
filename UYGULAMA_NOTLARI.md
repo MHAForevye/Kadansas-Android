@@ -17,3 +17,13 @@
 - Android uygulaması şu an Supabase anonim oturum açıyor. Web'deki Google hesabına bağlanma/hesap birleştirme ve ortak tercih senkronu tamamlanmadı. Tercih değerleri uyumlu olsa da kullanıcı kimlikleri farklı kalır.
 - Harita indirme MapLibre çevrimdışı bölge deposunu kullanıyor; cihazın uygulama verisini temizlemesi veya uygulamayı kaldırması indirmeleri siler. Bunlar uygulama içi otomatik temizlikten ayrı tutulur.
 - Gerçek cihazda GPS, süreç öldürme, arka plan davranışı, rota devamı ve grup onay akışı test edilmeli.
+
+## Arama, rota ve sürüş analizi güncellemesi
+- Yeni arama hedefi değiştirir; ara durak ayrı düğmeyle eklenir.
+- Kaydedilen noktaya ad verilir, sonradan değiştirilebilir, aramada en üstte çıkar.
+- Rota oluştururken GPS zayıfsa son 6 saat içindeki son konum kullanılır. İnternet uyarısı yalnızca bağlantı hatasında çıkar.
+- Türkçe ses yoksa sürüş ekranında uyarı görünür.
+- Harita teması 07:00 ve 19:00'da açık ekranda da yenilenir.
+- Yazarken Photon önerileri gelir (3 harften sonra).
+- Canlı ve sürüş sonrası analiz: hız, hareket/duruş, yükseklik, eğim, tırmanışlar. Eski sürüşlerde ölçüm olmadığı için analiz görünmez.
+- Gerçek cihazda denenmeli: analiz eşikleri (`lib/ride/analiz.dart` başındaki sabitler), tema değişimi ve ses uyarısı.

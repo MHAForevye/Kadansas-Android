@@ -11,13 +11,16 @@ Telefonda kalanlar
 Ev konumunun ayarı ve "Sadece ben" paylaşımların telefonda kalır.
 
 İsteğe bağlı sürüş yedeği
-Profil bölümünde hesabını e-posta/şifre ile kalıcılaştırmayı seçersen tamamlanmış sürüşlerin tam GPS izi, başka telefona geri yüklenebilmesi için Supabase'deki yalnızca sana açık (RLS korumalı) yedek tablosuna aktarılır. Bu bağlantıyı kurmazsan sürüş izleri telefonda kalır. GPX olarak dışa aktardığın izlerden ayarlı ev bölgesi çıkarılır.
+Profil bölümünde hesabını e-posta/şifre ile kalıcılaştırmayı seçersen tamamlanmış sürüşlerin tam GPS izi ile hız ve yükseklik ölçümleri, başka telefona geri yüklenebilmesi için Supabase'deki yalnızca sana açık (RLS korumalı) yedek tablosuna aktarılır. Bu bağlantıyı kurmazsan sürüş izleri telefonda kalır. GPX olarak dışa aktardığın izlerden ayarlı ev bölgesi çıkarılır.
 
 Dışarıya gidenler
 • Rota hesabı için başlangıç ve hedef noktaları brouter.de sunucusuna gider. Ev bölgesindeki uçlar bölgenin kenarıyla değiştirilir.
-• Harita görüntüsü OpenFreeMap'ten, adres arama ve istasyonlar OpenStreetMap servislerinden alınır.
+• Harita görüntüsü OpenFreeMap'ten, adres arama ve istasyonlar OpenStreetMap servislerinden alınır. Arama kutusuna yazarken (3 harften sonra) öneri için metin Photon'a gönderilir. Arama yaptığında yazdığın metin ve yaklaşık (1 km'ye yuvarlanmış) konumun OpenStreetMap Nominatim ile Photon (komoot) servislerine gider.
 • Grup, paylaşım ve geçit verileri (kurulduysa) Supabase sunucusunda saklanır. Canlı konum geçmişi tutulmaz.
 • Geçit bildirirken bulunduğun nokta sunucuya gider; kimin bildirdiği başkalarına gösterilmez.
+
+Geliştiriciye destek ve hediyeler
+Hediye envanterin, seçtiğin şehir (yalnızca şehre özel etkinlik sorgusunda gönderilir, konumun alınmaz) ve destek işlem kayıtların sunucuda işlenir. Etkinleştirdiğin unvan, rozet ve diğer profil süsleri akışta başkalarına görünür. Profil resmin yalnızca telefonda kalır. Kart bilgin uygulamada tutulmaz; ödeme, ödeme kuruluşunun sayfasında yapılır. Hesabını silsen de ödeme kayıtları hesabınla ilişkisi kaldırılarak saklanır.
 
 Hakların
 Profil sekmesinden hesabını ve verilerini silebilirsin.

@@ -10,6 +10,7 @@ RESOURCES = ROOT / 'android_res'
 ANDROID_RES = ROOT / 'android' / 'app' / 'src' / 'main' / 'res'
 MANIFEST = ROOT / 'android' / 'app' / 'src' / 'main' / 'AndroidManifest.xml'
 KOTLIN_VERSION = '2.4.10'
+WIDGETS = [('HizliWidget', 'Kadansas: Hızlı sürüş'), ('CanliWidget', 'Kadansas: Canlı sürüş'), ('IstatistikWidget', 'Kadansas: İstatistik'), ('HedefWidget', 'Kadansas: Haftalık hedef')]
 
 
 def fail(message: str) -> None:
@@ -100,7 +101,30 @@ def main() -> None:
                  '</intent></queries>\n')
         text = text.replace('</manifest>', query + '</manifest>', 1)
 
+    # Kadansas widget ve bildirimleri
+    for permission in ('POST_NOTIFICATIONS', 'RECEIVE_BOOT_COMPLETED'):
+        if permission not in text:
+            text = text.replace('<application', f'<uses-permission android:name="android.permission.{permission}"/>\n    <application', 1)
+    if '.HizliWidget' not in text:
+        parts = ''.join(
+            f'<receiver android:name=".{n}" android:label="{l}" android:exported="false">'
+            '<intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>'
+            '<meta-data android:name="android.appwidget.provider" android:resource="@xml/kadansas_widget_info"/></receiver>\n'
+            for n, l in WIDGETS)
+        parts += ('<receiver android:name=".Alici" android:exported="false"><intent-filter>'
+                  '<action android:name="android.intent.action.BOOT_COMPLETED"/>'
+                  '<action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter></receiver>\n')
+        text = text.replace('</application>', parts + '</application>', 1)
+
     MANIFEST.write_text(text, encoding='utf-8')
+
+    activity = next((ROOT / 'android' / 'app' / 'src' / 'main').rglob('MainActivity.kt'), None)
+    if activity is None:
+        fail('MainActivity.kt bulunamadı.')
+    package = re.search(r'^package\s+([\w.]+)', activity.read_text(encoding='utf-8'), re.M).group(1)
+    for source in (ROOT / 'android_native').glob('*.kt'):
+        code = source.read_text(encoding='utf-8').replace('__PKG__', package)
+        (activity.parent / source.name).write_text(code, encoding='utf-8')
 
     # Flutter'ın ürettiği Gradle dosyasına kalıcı release anahtarını bağla.
     # key.properties yalnızca CI secret'larından build sırasında oluşturulur.

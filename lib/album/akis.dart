@@ -5,6 +5,7 @@ import '../core/depo.dart';
 import '../core/geo.dart';
 import '../core/tema.dart';
 import '../data/sunucu.dart';
+import '../destek/susler.dart';
 import '../routing/brouter.dart';
 import '../routing/model.dart';
 
@@ -44,7 +45,11 @@ Widget _baslik(BuildContext context, Map veri, String tur, String alt,
         Icon(Icons.verified, color: mavi, size: 18, semanticLabel: 'Onaylı'),
       ],
     ]),
-    subtitle: Text(alt),
+    subtitle: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (veri['sahip'] is String)
+        YazarSuslari(kimlik: veri['sahip'] as String, ad: '${profil['ad'] ?? 'Sürücü'}'),
+      Text(alt),
+    ]),
     trailing: PopupMenuButton<String>(
       onSelected: (s) async {
         try {

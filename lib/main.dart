@@ -5,8 +5,12 @@ import 'album/album.dart';
 import 'core/depo.dart';
 import 'core/kadansas_ui.dart';
 import 'core/tema.dart';
+import 'core/yerel.dart';
+import 'destek/ekranlar.dart';
+import 'destek/servis.dart';
 import 'group/grup.dart';
 import 'map/harita_ekrani.dart';
+import 'profil/bildirimler.dart';
 import 'profil/profil.dart';
 import 'profil/tanitim.dart';
 import 'ride/surus_ekrani.dart';
@@ -133,12 +137,49 @@ class Ana extends StatefulWidget {
 
 class _AnaState extends State<Ana> {
   int secili = 0;
+  bool _mesgul = false;
+  late final AppLifecycleListener _yasam;
+
+  /// Widget veya bildirim tıklamasını uygulama içindeki hedefe yönlendirir.
+  Future<void> _widgetAc() async {
+    if (_mesgul) return;
+    _mesgul = true;
+    try {
+      final ac = await yerel('ac');
+      final yarim = await depo.aktifSurusOku();
+      if (!mounted) return;
+      if (yarim != null && !SurusEkrani.acik) {
+        await _yarimSurusuSor();
+      } else if (ac == 'sur' && !SurusEkrani.acik) {
+        await Navigator.push(context, MaterialPageRoute(builder: (_) => const SurusEkrani()));
+      } else if (ac == 'istatistik') {
+        setState(() => secili = 2);
+      } else if (ac == 'hedef') {
+        await Navigator.push(context, MaterialPageRoute(builder: (_) => const Bildirimler()));
+      }
+    } finally {
+      _mesgul = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _yasam.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
     super.initState();
+    // Destek durumu, widget/bildirim hedefi ve yarım sürüş birlikte yenilenir.
+    _yasam = AppLifecycleListener(onResume: () {
+      destek.yukle();
+      _widgetAc();
+    });
+    destek.yukle();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      await _yarimSurusuSor();
+      await yerel('yenile');
+      _widgetAc();
       if (sunucu.hazir && sunucu.hesapEpostasi != null &&
           depo.oku('yenileme') != null) {
         try { await sunucu.surusYedekleriniEsitle(); } catch (_) {}
@@ -187,9 +228,16 @@ class _AnaState extends State<Ana> {
   @override
   Widget build(BuildContext context) => Scaffold(
         body: SafeArea(
-          child: IndexedStack(index: secili, children: [
-            for (var i = 0; i < sayfalar.length; i++)
-              i == 0 || i == secili ? sayfalar[i] : const SizedBox.shrink(),
+          child: Column(children: [
+            if (secili == 0) const EtkinlikBandi(),
+            Expanded(
+              // Anahtar, duyuru eklenip çıkınca harita durumunun korunmasını sağlar.
+              key: const ValueKey('sayfalar'),
+              child: IndexedStack(index: secili, children: [
+                for (var i = 0; i < sayfalar.length; i++)
+                  i == 0 || i == secili ? sayfalar[i] : const SizedBox.shrink(),
+              ]),
+            ),
           ]),
         ),
         bottomNavigationBar: SafeArea(
@@ -219,7 +267,10 @@ class _AnaState extends State<Ana> {
                     borderRadius: BorderRadius.circular(22),
                     child: NavigationBar(
                       selectedIndex: secili,
-                      onDestinationSelected: (i) => setState(() => secili = i),
+                      onDestinationSelected: (i) {
+                        if (i == 0 || i == 4) destek.yukle();
+                        setState(() => secili = i);
+                      },
                       destinations: [
                         for (final s in sekmeler)
                           NavigationDestination(

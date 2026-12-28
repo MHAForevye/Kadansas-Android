@@ -15,6 +15,7 @@ import '../privacy/gizlilik.dart';
 import '../routing/brouter.dart';
 import '../routing/model.dart';
 import '../routing/planla.dart';
+import 'analiz.dart';
 import 'konum.dart';
 import 'ses.dart';
 
@@ -42,6 +43,12 @@ class SurusMotoru extends ChangeNotifier {
       }
       final points = (devam['iz'] as List? ?? []);
       iz.addAll(points.map((p) => llOku(p)));
+      try {
+        ornekler.addAll(Ornek.liste(devam['ornekler']));
+      } catch (_) {
+        ornekler.clear(); // bozuk analiz verisi sürüşü engellemesin
+      }
+      _kopuk = ornekler.isNotEmpty;
     }
   }
 
@@ -49,6 +56,10 @@ class SurusMotoru extends ChangeNotifier {
   int surum = 0; // rota her değiştiğinde artar, harita yeniden çizilir
   Position? konum;
   final List<LatLng> iz = [];
+  final List<Ornek> ornekler = [];
+  bool _kopuk = false;
+  SurusAnalizi? _analiz;
+  int _analizBoyu = -1;
   final Ses ses = Ses();
   DateTime baslangic;
   final String kayitId;
@@ -58,6 +69,21 @@ class SurusMotoru extends ChangeNotifier {
   DateTime _sonYedek = DateTime(2000);
   Duration get gecenSure => Duration(milliseconds: max(0, DateTime.now().millisecondsSinceEpoch - baslangic.millisecondsSinceEpoch - _duraklananMs - (duraklatildi && _duraklamaBasladi != null ? DateTime.now().difference(_duraklamaBasladi!).inMilliseconds : 0)).toInt());
   double gidilen = 0, kalan = 0;
+
+  Duration get molaSuresi => Duration(
+      milliseconds: _duraklananMs +
+          (duraklatildi && _duraklamaBasladi != null
+              ? DateTime.now().difference(_duraklamaBasladi!).inMilliseconds
+              : 0));
+
+  /// Yeni ölçüm gelmedikçe yeniden hesaplanmaz.
+  SurusAnalizi get analiz {
+    if (_analiz == null || _analizBoyu != ornekler.length) {
+      _analizBoyu = ornekler.length;
+      _analiz = SurusAnalizi.hesapla(ornekler);
+    }
+    return _analiz!;
+  }
 
   Talimat? siradaki, sonraki;
   double siradakiUzaklik = 0, sonrakiAralik = 0;
@@ -124,6 +150,7 @@ class SurusMotoru extends ChangeNotifier {
     if (!duraklatildi || _kapandi) return;
     if (_duraklamaBasladi != null) _duraklananMs += DateTime.now().difference(_duraklamaBasladi!).inMilliseconds;
     _duraklamaBasladi = null; duraklatildi = false;
+    _kopuk = true;
     _abone = konumAkisi().listen(_yeniKonum, onError: (_) { durum = 'Konum alınamıyor'; notifyListeners(); });
     if (depo.oku('grup_id') != null && sunucu.hazir) {
       _zamanlayici = Timer.periodic(const Duration(seconds: 5), (_) => _grupTuru());
@@ -139,6 +166,7 @@ class SurusMotoru extends ChangeNotifier {
     final snapshot = <String, dynamic>{
       'surum': 1, 'surus_id': kayitId, 'baslangic': baslangic.toIso8601String(),
       'mesafe': gidilen, 'iz': iz.map(llJson).toList(),
+      'ornekler': [for (final o in ornekler) o.toJson()],
       'rota': rota?.toJson(), 'duraklatildi': duraklatildi,
       'duraklanan_ms': _duraklananMs,
       'duraklatma_basladi': _duraklamaBasladi?.toIso8601String(),
@@ -175,6 +203,7 @@ class SurusMotoru extends ChangeNotifier {
       if (iz.isNotEmpty) gidilen += mesafe(iz.last, ben);
       iz.add(ben);
     }
+    if (p.accuracy <= 25) _ornekAl(p);
     if (ilk) _gecitleriYukle(ben);
     _istasyonKontrol(ben);
     _gecitSorusu(p, ben);
@@ -191,6 +220,22 @@ class SurusMotoru extends ChangeNotifier {
       surum++;
       notifyListeners();
     } catch (_) {}
+  }
+
+  void _ornekAl(Position p) {
+    final t = gecenSure.inMilliseconds / 1000;
+    if (!_kopuk && ornekler.isNotEmpty && t - ornekler.last.t < 1.5) return;
+    // Yükseklik bildirilmiyorsa ya da hata payı büyükse kullanılmaz.
+    final yukseklikYok = p.altitudeAccuracy > 25 ||
+        (p.altitude == 0 && p.altitudeAccuracy == 0);
+    ornekler.add(Ornek(
+      t,
+      gidilen,
+      p.speed.isFinite ? max(0.0, p.speed) : 0,
+      yukseklikYok || !p.altitude.isFinite ? null : p.altitude,
+      kopuk: _kopuk,
+    ));
+    _kopuk = false;
   }
 
   void _rotaKontrol(Position p, LatLng ben) {

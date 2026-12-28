@@ -53,7 +53,11 @@ class _EvSecState extends State<EvSec> {
               zoom: 5,
               konumGoster: _konumVar,
               olustu: (c) => _c = c,
-              stilHazir: () {},
+              stilHazir: () {
+                // Tema değişince harita yenilenir; işaret geri konur.
+                final p = _secilen;
+                if (p != null) _isaretle(p);
+              },
               uzunBasma: _isaretle,
             ),
           ),

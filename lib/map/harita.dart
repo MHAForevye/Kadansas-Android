@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
@@ -35,16 +37,53 @@ class Harita extends StatefulWidget {
   State<Harita> createState() => _HaritaState();
 }
 
-class _HaritaState extends State<Harita> {
-  final String stil = haritaStili();
+class _HaritaState extends State<Harita> with WidgetsBindingObserver {
+  String _stil = haritaStili();
+  MapLibreMapController? _c;
+  CameraPosition? _kamera; // tema değişince aynı yerden devam
+  Timer? _saat;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _saat = Timer.periodic(const Duration(seconds: 30), (_) => _temaBak());
+  }
+
+  @override
+  void dispose() {
+    _saat?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _temaBak();
+  }
+
+  /// Saat 07:00 / 19:00'u geçtiyse haritayı yeni temayla yeniden kurar.
+  void _temaBak() {
+    final yeni = haritaStili();
+    if (!mounted || yeni == _stil) return;
+    setState(() {
+      _kamera = _c?.cameraPosition ?? _kamera;
+      _c = null;
+      _stil = yeni;
+    });
+  }
 
   @override
   Widget build(BuildContext context) => Stack(children: [
         MapLibreMap(
-          styleString: stil,
-          initialCameraPosition:
+          key: ValueKey(_stil),
+          styleString: _stil,
+          initialCameraPosition: _kamera ??
               CameraPosition(target: widget.merkez, zoom: widget.zoom),
-          onMapCreated: widget.olustu,
+          onMapCreated: (c) {
+            _c = c;
+            widget.olustu(c);
+          },
           onStyleLoadedCallback: widget.stilHazir,
           onMapLongClick: widget.uzunBasma == null
               ? null

@@ -1,4 +1,8 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 
 // Kadansas paleti: sıcak kâğıt, bisiklet mavisi, açık kum ve mercan.
 const asfalt = Color(0xFF171717),
@@ -29,8 +33,17 @@ class Hata implements Exception {
   String toString() => yazi;
 }
 
-String hataYazisi(Object e) =>
-    e is Hata ? e.yazi : 'Olmadı. İnternet bağlantını kontrol edip tekrar dene.';
+/// İnternet uyarısı yalnızca gerçekten bağlantı hatasında gösterilir.
+String hataYazisi(Object e) {
+  if (e is Hata) return e.yazi;
+  if (e is SocketException ||
+      e is TlsException ||
+      e is TimeoutException ||
+      e is http.ClientException) {
+    return 'Olmadı. İnternet bağlantını kontrol edip tekrar dene.';
+  }
+  return 'Olmadı, tekrar dene.';
+}
 
 void bildir(BuildContext context, String yazi) {
   ScaffoldMessenger.of(context)

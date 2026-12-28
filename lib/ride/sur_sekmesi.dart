@@ -5,6 +5,7 @@ import '../core/depo.dart';
 import '../core/kadansas_ui.dart';
 import '../core/tema.dart';
 import '../data/sunucu.dart';
+import '../destek/susler.dart';
 import '../group/grup.dart';
 import '../map/indir.dart';
 import '../routing/model.dart';
@@ -116,6 +117,8 @@ class _SurSekmesiState extends State<SurSekmesi> {
                         child: const Text('Koda katıl'))),
               ])
             : Column(children: [
+                const KapakSeridi('group_cover', yukseklik: 90),
+                const GrupAmblemi(),
                 Text('Grup kodu: $kod',
                     style: const TextStyle(
                         fontSize: 24, fontWeight: FontWeight.w700)),

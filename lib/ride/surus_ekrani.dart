@@ -11,9 +11,12 @@ import '../privacy/gizlilik.dart';
 import '../profil/anket.dart';
 import '../routing/brouter.dart';
 import '../routing/model.dart';
+import 'analiz.dart';
+import 'analiz_paneli.dart';
 import 'kayboldum.dart';
 import 'konum.dart';
 import 'motor.dart';
+import 'ses.dart';
 
 IconData _ok(Talimat? t) {
   if (t == null) return Icons.straight;
@@ -35,6 +38,7 @@ class SurusEkrani extends StatefulWidget {
   const SurusEkrani({super.key, this.rota, this.devam});
   final Rota? rota;
   final Map<String, dynamic>? devam;
+  static bool acik = false;
   @override
   State<SurusEkrani> createState() => _SurusEkraniState();
 }
@@ -46,15 +50,27 @@ class _SurusEkraniState extends State<SurusEkrani> {
   int _cizilen = -1;
   String _uyeImzasi = '';
   Future<void> _cizim = Future.value();
+  SesDurumu _sesDurumu = SesDurumu.hazir;
+  bool _sesUyarisiKapali = false;
+  late final AppLifecycleListener _yasam;
 
   @override
   void initState() {
     super.initState();
+    SurusEkrani.acik = true;
     m.addListener(_guncelle);
+    // Ses ayarlarından dönünce yeniden bak.
+    _yasam = AppLifecycleListener(onResume: _sesiKontrolEt);
     _baslat();
   }
 
+  Future<void> _sesiKontrolEt() async {
+    final d = await m.ses.turkceDurumu();
+    if (mounted) setState(() => _sesDurumu = d);
+  }
+
   Future<void> _baslat() async {
+    _sesiKontrolEt();
     try {
       await m.basla();
     } catch (e) {
@@ -66,6 +82,8 @@ class _SurusEkraniState extends State<SurusEkrani> {
 
   @override
   void dispose() {
+    SurusEkrani.acik = false;
+    _yasam.dispose();
     m.removeListener(_guncelle);
     m.dispose();
     super.dispose();
@@ -120,8 +138,11 @@ class _SurusEkraniState extends State<SurusEkrani> {
       'sure_s': sure.inSeconds, 'mesafe': m.gidilen,
       'rota_adi': m.rota?.ad ?? 'Serbest sürüş',
       'iz': m.iz.map(llJson).toList(), 'rota': m.rota?.toJson(),
+      'ornekler': [for (final o in m.ornekler) o.toJson()],
+      'mola_s': m.molaSuresi.inSeconds,
       'updated_at': DateTime.now().toUtc().toIso8601String(),
     };
+    final molaSn = m.molaSuresi.inSeconds.toDouble();
     await depo.surusKaydet(kayit);
     await m.bitir();
     String? yedekUyarisi;
@@ -146,6 +167,8 @@ class _SurusEkraniState extends State<SurusEkrani> {
                 iz: m.iz,
                 gidilen: m.gidilen,
                 sure: sure,
+                ornekler: List.of(m.ornekler),
+                molaSn: molaSn,
                 yedekUyarisi: yedekUyarisi)));
   }
 
@@ -235,6 +258,25 @@ class _SurusEkraniState extends State<SurusEkrani> {
   Widget _seritler() {
     final p = m.konum;
     return Column(mainAxisSize: MainAxisSize.min, children: [
+      if (_sesDurumu != SesDurumu.hazir &&
+          !_sesUyarisiKapali &&
+          !depo.sessiz)
+        Card(
+          color: amber,
+          margin: const EdgeInsets.fromLTRB(8, 4, 8, 0),
+          child: ListTile(
+            leading: const Icon(Icons.volume_off),
+            title: Text(_sesDurumu == SesDurumu.yok
+                ? 'Telefonda Türkçe ses yok: yönlendirme sesi duyulmayabilir.'
+                : 'Türkçe ses indirilmemiş olabilir: internet yokken sessiz kalabilir.'),
+            subtitle: const Text(
+                'Telefon ayarlarında "metin okuma" (text-to-speech) bölümünden Türkçe sesi indir.'),
+            trailing: IconButton(
+                tooltip: 'Kapat',
+                icon: const Icon(Icons.close),
+                onPressed: () => setState(() => _sesUyarisiKapali = true)),
+          ),
+        ),
       for (final u in m.uyeler)
         if (!u.benim && u.yer != null)
           Card(
@@ -345,18 +387,35 @@ class _SurusEkraniState extends State<SurusEkrani> {
         const SizedBox(height: 10),
         if (r != null)
           Padding(
-            padding: const EdgeInsets.only(bottom: 7),
+            padding: const EdgeInsets.only(bottom: 4),
             child: Text(
               '${mesafeYazisi(m.kalan)} kaldı · ${sureYazisi(kalanSure)}',
               style: const TextStyle(fontSize: 13, color: maviKoyu, fontWeight: FontWeight.w800),
             ),
           ),
+        InkWell(
+          onTap: _analizAc,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(4, 2, 4, 9),
+            child: Text(
+              'Eğim %${m.analiz.guncelEgim.round()} · '
+              'Tırmanış ${m.analiz.toplamTirmanis.round()} m · '
+              'Duruş ${sureKisa(m.analiz.durusSn)}  ›',
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ),
         Row(children: [
           FilledButton(
             style: kare,
             onPressed: () async {
               await depo.yaz('sessiz', depo.sessiz ? '0' : '1');
-              if (depo.sessiz) m.ses.sus();
+              if (depo.sessiz) {
+                m.ses.sus();
+              } else {
+                _sesUyarisiKapali = false;
+                _sesiKontrolEt();
+              }
               if (mounted) setState(() {});
             },
             child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -403,6 +462,9 @@ class _SurusEkraniState extends State<SurusEkrani> {
     );
   }
 
+  void _analizAc() => Navigator.push(context,
+      MaterialPageRoute(builder: (_) => CanliAnaliz(motor: m)));
+
   @override
   Widget build(BuildContext context) => PopScope(
         canPop: false,
@@ -421,13 +483,26 @@ class _SurusEkraniState extends State<SurusEkrani> {
                     zoom: 17,
                     konumGoster: true,
                     takip: true,
-                    olustu: (c) => _c = c,
+                    olustu: (c) {
+                      _c = c;
+                      _stilHazir = false;
+                    },
                     stilHazir: () {
                       _stilHazir = true;
                       _ciz();
                     },
                   ),
                   Positioned(left: 0, right: 0, top: 0, child: _seritler()),
+                  Positioned(
+                    left: 12,
+                    bottom: 24,
+                    child: FloatingActionButton.extended(
+                      heroTag: 'analiz',
+                      onPressed: _analizAc,
+                      icon: const Icon(Icons.insights),
+                      label: const Text('Analiz'),
+                    ),
+                  ),
                   Positioned(
                     right: 12,
                     bottom: 24,
@@ -453,16 +528,21 @@ class OzetEkrani extends StatefulWidget {
       required this.iz,
       required this.gidilen,
       required this.sure,
+      required this.ornekler,
+      this.molaSn = 0,
       this.yedekUyarisi});
   final List<LatLng> iz;
   final double gidilen;
   final Duration sure;
+  final List<Ornek> ornekler;
+  final double molaSn;
   final String? yedekUyarisi;
   @override
   State<OzetEkrani> createState() => _OzetEkraniState();
 }
 
 class _OzetEkraniState extends State<OzetEkrani> {
+  late final _analiz = SurusAnalizi.hesapla(widget.ornekler);
   late final _ad = TextEditingController(
       text: 'Sürüş ${DateTime.now().day}.${DateTime.now().month}');
   String _gorunurluk = 'ben';
@@ -571,6 +651,9 @@ class _OzetEkraniState extends State<OzetEkrani> {
         TextButton(
             onPressed: () => Navigator.pop(context),
             child: const Text('Kapat')),
+        const SizedBox(height: 8),
+        AnalizPaneli(
+            analiz: _analiz, ornekler: widget.ornekler, molaSn: widget.molaSn),
       ]),
     );
   }
