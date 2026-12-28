@@ -6,8 +6,6 @@ import 'core/depo.dart';
 import 'core/kadansas_ui.dart';
 import 'core/tema.dart';
 import 'core/yerel.dart';
-import 'destek/ekranlar.dart';
-import 'destek/servis.dart';
 import 'group/grup.dart';
 import 'map/harita_ekrani.dart';
 import 'profil/bildirimler.dart';
@@ -171,12 +169,8 @@ class _AnaState extends State<Ana> {
   @override
   void initState() {
     super.initState();
-    // Destek durumu, widget/bildirim hedefi ve yarım sürüş birlikte yenilenir.
-    _yasam = AppLifecycleListener(onResume: () {
-      destek.yukle();
-      _widgetAc();
-    });
-    destek.yukle();
+    // Widget/bildirim hedefi ve yarım sürüş durumu yenilenir.
+    _yasam = AppLifecycleListener(onResume: () { _widgetAc(); });
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await yerel('yenile');
       _widgetAc();
@@ -229,9 +223,8 @@ class _AnaState extends State<Ana> {
   Widget build(BuildContext context) => Scaffold(
         body: SafeArea(
           child: Column(children: [
-            if (secili == 0) const EtkinlikBandi(),
             Expanded(
-              // Anahtar, duyuru eklenip çıkınca harita durumunun korunmasını sağlar.
+              // Sekme geçişlerinde harita durumu korunur.
               key: const ValueKey('sayfalar'),
               child: IndexedStack(index: secili, children: [
                 for (var i = 0; i < sayfalar.length; i++)
@@ -268,7 +261,6 @@ class _AnaState extends State<Ana> {
                     child: NavigationBar(
                       selectedIndex: secili,
                       onDestinationSelected: (i) {
-                        if (i == 0 || i == 4) destek.yukle();
                         setState(() => secili = i);
                       },
                       destinations: [

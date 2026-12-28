@@ -18,6 +18,13 @@
 - Harita indirme MapLibre çevrimdışı bölge deposunu kullanıyor; cihazın uygulama verisini temizlemesi veya uygulamayı kaldırması indirmeleri siler. Bunlar uygulama içi otomatik temizlikten ayrı tutulur.
 - Gerçek cihazda GPS, süreç öldürme, arka plan davranışı, rota devamı ve grup onay akışı test edilmeli.
 
+## Garaj yaması ve harita konum işareti
+- Profil içine yerel Bisiklet Garajı eklendi; kullanıcı kendi bisikletini, hayalindeki modeli veya konsepti kaydedebilir.
+- Fotoğraf akışı açıkça DEMO olarak etiketlidir; otomatik tanıma veya birebir 3B kopya vaat etmez. Fotoğraf sunucuya gönderilmez ve garaj kaydında tutulmaz.
+- Parça seçenekleri ve renkler yerel tasarım önizlemesine kaydedilir; ilk sürüm 2B şema kullanır.
+- Ana Harita sekmesindeki GPS oku, seçilen ana bisikletin kadro rengini kullanan ve geçerli hareket yönüne dönen bisiklet siluetiyle değiştirilmiştir.
+- Eski hediye ekranları/dekoratif görseller kaldırılmış; eski sunucu tabloları yedeksiz silinmemiştir.
+
 ## Arama, rota ve sürüş analizi güncellemesi
 - Yeni arama hedefi değiştirir; ara durak ayrı düğmeyle eklenir.
 - Kaydedilen noktaya ad verilir, sonradan değiştirilebilir, aramada en üstte çıkar.

@@ -1,3 +1,5 @@
+> **DURUM: KULLANICI ARAYÜZÜ DEVREDEN ÇIKARILDI.** Bu QA belgesi önceki destek/hediye yamasının tarihsel kayıt ve test referansıdır. Yeni Garaj akışında hediye, profil süsü, vitrin ve satın alma ekranları gösterilmez. Eski veritabanı tabloları ve tarihsel model/servis referansları topluca silinmemiştir; hediye ekranları, dekoratif çizimler ve 36 hediye görseli kaynak paketinden kaldırılmıştır.
+
 # Kadansas QA kaydı — Yama 02: Geliştiriciye destek ve dijital hediyeler
 
 ## Kaynaklar
@@ -44,7 +46,7 @@ Bu inceleme statik kaynak incelemesidir; canlı Supabase projesine bağlanılara
 ## Yapılan kontroller
 - Gelen ZIP ve oluşturulan ZIP bütünlük kontrolünden geçti.
 - QA-01 tabanındaki hiçbir dosya silinmedi.
-- Pubspec YAML ayrıştırıldı; `assets/hediyeler/` kaydı mevcut.
+- Önceki sürümdeki `assets/hediyeler/` klasörü (36 görsel) bu kaynak paketinden çıkarılmıştır. `pubspec.yaml` artık yalnızca uygulamanın aktif ikonları ile yeni bisiklet konum simgesini içerir.
 - SQL kataloğunda başvurulan 36 `asset:` görselinin tamamı projede bulundu.
 - Android kaynak klasöründeki 7 XML dosyası ayrıştırıldı.
 - Önceki widget/bildirim köprüsü, bildirim ayar ekranı bağlantısı ve sürüş ekranı durum işareti kaynakta kontrol edildi.

@@ -11,7 +11,6 @@ import '../core/geo.dart';
 import '../core/kadansas_ui.dart';
 import '../core/tema.dart';
 import '../data/sunucu.dart';
-import '../destek/susler.dart';
 import '../privacy/gizlilik.dart';
 import '../ride/konum.dart';
 import '../routing/model.dart';
@@ -84,7 +83,6 @@ class AlbumSekmesi extends StatelessWidget {
           return ListView(padding: const EdgeInsets.all(12), children: [
             const KadansasEyebrow('Kadansas · Albüm'),
             const SizedBox(height: 8),
-            const KapakSeridi('album_cover', yazi: 'Yol Anılarım'),
             FilledButton.icon(
               style: FilledButton.styleFrom(
                   minimumSize: const Size.fromHeight(56)),
@@ -208,7 +206,6 @@ class _YerAlbumuState extends State<YerAlbumu> {
             final foto = benim.where((p) => p['dosya'] != null).length +
                 _digerleri.where((p) => p['foto'] != null).length;
             return ListView(padding: const EdgeInsets.all(12), children: [
-              KapakSeridi('album_cover', yazi: widget.ad),
               Text('$kisiler sürücü · $foto foto'),
               const SizedBox(height: 8),
               FilledButton(

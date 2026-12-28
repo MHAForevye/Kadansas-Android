@@ -7,7 +7,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../core/depo.dart';
 import '../core/tema.dart';
-import '../destek/paylasim_karti.dart';
+import 'paylasim_karti.dart';
 import '../map/harita.dart';
 import '../privacy/gizlilik.dart';
 import '../routing/paylas.dart';

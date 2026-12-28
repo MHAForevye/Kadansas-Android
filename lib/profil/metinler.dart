@@ -19,8 +19,8 @@ Dışarıya gidenler
 • Grup, paylaşım ve geçit verileri (kurulduysa) Supabase sunucusunda saklanır. Canlı konum geçmişi tutulmaz.
 • Geçit bildirirken bulunduğun nokta sunucuya gider; kimin bildirdiği başkalarına gösterilmez.
 
-Geliştiriciye destek ve hediyeler
-Hediye envanterin, seçtiğin şehir (yalnızca şehre özel etkinlik sorgusunda gönderilir, konumun alınmaz) ve destek işlem kayıtların sunucuda işlenir. Etkinleştirdiğin unvan, rozet ve diğer profil süsleri akışta başkalarına görünür. Profil resmin yalnızca telefonda kalır. Kart bilgin uygulamada tutulmaz; ödeme, ödeme kuruluşunun sayfasında yapılır. Hesabını silsen de ödeme kayıtları hesabınla ilişkisi kaldırılarak saklanır.
+Önceki sürümlerdeki destek işlemleri
+Önceki sürümlerde destek/hediye özelliğini kullandıysan, bu işlemlere ait geçmiş envanter veya işlem kayıtları Supabase tarafında saklanıyor olabilir. Bu sürümde yeni hediye satın alma, hediye seçme veya profil süsü etkinleştirme akışı sunulmaz. Eski sunucu kayıtları bu yama kapsamında topluca silinmez. Önceki ödeme kayıtları, ilgili hizmetin yasal ve muhasebe saklama yükümlülüklerine göre hesap ilişkisinden ayrıştırılarak tutulabilir.
 
 Hakların
 Profil sekmesinden hesabını ve verilerini silebilirsin.

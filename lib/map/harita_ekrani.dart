@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart' show rootBundle;
+
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
@@ -9,6 +11,7 @@ import '../core/depo.dart';
 import '../core/geo.dart';
 import '../core/kadansas_ui.dart';
 import '../core/tema.dart';
+import '../garage/garaj_model.dart';
 import '../crossings/gecit.dart';
 import '../privacy/gizlilik.dart';
 import '../ride/konum.dart';
@@ -36,6 +39,11 @@ class HaritaEkrani extends StatefulWidget {
 
 class _HaritaEkraniState extends State<HaritaEkrani> {
   MapLibreMapController? _c;
+  StreamSubscription<Position>? _konumAkisi;
+  Symbol? _bisikletSembol;
+  bool _bisikletResmiHazir = false, _bisikletGuncelleniyor = false, _bisikletTekrarGuncelle = false;
+  double _sonYon = 0;
+  String _sonBisikletRengi = '#4D83C5';
   bool _stilHazir = false, _konumVar = false, _mesgul = false;
   Future<void> _cizim = Future.value();
   LatLng? _ben;
@@ -57,6 +65,8 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
   void initState() {
     super.initState();
     _odak.addListener(_odakDegisti);
+    _sonBisikletRengi = GarajVeri.haritaRengi;
+    depo.addListener(_garajDegisti);
     _konumBul();
   }
 
@@ -67,6 +77,8 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
   @override
   void dispose() {
     _bekleme?.cancel();
+    _konumAkisi?.cancel();
+    depo.removeListener(_garajDegisti);
     _odak.removeListener(_odakDegisti);
     _odak.dispose();
     _arama.dispose();
@@ -80,12 +92,110 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
       setState(() {
         _ben = konumdan(k.konum);
         _konumVar = true;
+        if (k.konum.speed > .6 && k.konum.heading.isFinite &&
+            k.konum.heading >= 0 && k.konum.heading <= 360) {
+          _sonYon = k.konum.heading;
+        }
       });
       _c?.animateCamera(CameraUpdate.newLatLngZoom(_ben!, 15));
+      _bisikletKonumunuGuncelle();
+      _konumAkisiniBaslat();
       _eskiKonumUyar(k.eski);
     } catch (e) {
       if (mounted) bildir(context, hataYazisi(e));
     }
+  }
+
+  void _konumAkisiniBaslat() {
+    if (_konumAkisi != null) return;
+    const ayar = LocationSettings(
+      accuracy: LocationAccuracy.best,
+      distanceFilter: 3,
+    );
+    _konumAkisi = Geolocator.getPositionStream(locationSettings: ayar).listen(
+      (p) {
+        if (!mounted) return;
+        final yeni = konumdan(p);
+        setState(() {
+          _ben = yeni;
+          _konumVar = true;
+          // Sabitken GPS yönü sıçrayabildiği için son hareket yönünü koru.
+          if (p.speed > .8 && p.heading.isFinite && p.heading >= 0 && p.heading <= 360) {
+            _sonYon = p.heading;
+          }
+        });
+        _bisikletKonumunuGuncelle();
+      },
+      onError: (_) {
+        // İlk GPS konumu kullanılmaya devam eder; harita kapanmaz.
+      },
+    );
+  }
+
+  void _garajDegisti() {
+    final renk = GarajVeri.haritaRengi;
+    if (renk == _sonBisikletRengi) return;
+    _sonBisikletRengi = renk;
+    _bisikletKonumunuGuncelle();
+  }
+
+  Future<void> _bisikletKonumunuGuncelle() async {
+    final c = _c;
+    final konum = _ben;
+    if (c == null || !_stilHazir || konum == null) return;
+    if (_bisikletGuncelleniyor) {
+      _bisikletTekrarGuncelle = true;
+      return;
+    }
+    _bisikletGuncelleniyor = true;
+    try {
+      if (!_bisikletResmiHazir) {
+        final data = await rootBundle.load('assets/icons/bisiklet_konum.png');
+        await c.addImage(
+          'kadansas-bike-location',
+          data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+          true,
+        );
+        _bisikletResmiHazir = true;
+      }
+      final secenek = SymbolOptions(
+        geometry: konum,
+        iconImage: 'kadansas-bike-location',
+        iconSize: .42,
+        // Varlık sağa bakar; GPS yönü kuzeyden saat yönünde ölçülür.
+        iconRotate: _sonYon - 90,
+        iconAnchor: 'center',
+        iconColor: _sonBisikletRengi,
+        iconHaloColor: '#FFFFFF',
+        iconHaloWidth: 2.5,
+        iconOpacity: 1,
+      );
+      if (_bisikletSembol == null) {
+        _bisikletSembol = await c.addSymbol(secenek);
+      } else {
+        await c.updateSymbol(_bisikletSembol!, secenek);
+      }
+    } catch (_) {
+      // Harita stili yeniden yüklenmişse bir sonraki GPS/tema olayında denenir.
+    } finally {
+      _bisikletGuncelleniyor = false;
+      if (_bisikletTekrarGuncelle && mounted) {
+        _bisikletTekrarGuncelle = false;
+        _bisikletKonumunuGuncelle();
+      }
+    }
+  }
+
+  void _haritaStiliHazir() {
+    _stilHazir = true;
+    _bisikletSembol = null;
+    _bisikletResmiHazir = false;
+    if (!_ortalandi && _ben != null) {
+      _c?.moveCamera(CameraUpdate.newLatLngZoom(_ben!, 15));
+    }
+    _ortalandi = true;
+    _bisikletKonumunuGuncelle();
+    _ciz();
   }
 
   void _eskiKonumUyar(Duration? eski) {
@@ -707,22 +817,17 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
             Harita(
               merkez: _ben ?? const LatLng(39.9334, 32.8597),
               zoom: _ben == null ? 5 : 15,
-              konumGoster: _konumVar,
+              // Yerleşik ok gizli; yerine bisiklet biçimli GPS sembolü çizilir.
+              konumGoster: false,
               uzunBasma: _uzunBasma,
               olustu: (c) {
                 _c = c;
                 _stilHazir = false;
+                _bisikletSembol = null;
+                _bisikletResmiHazir = false;
                 c.onCircleTapped.add(_daireDokunuldu);
               },
-              stilHazir: () {
-                _stilHazir = true;
-                // Yalnızca ilk açılışta ortala; tema değişince yer korunur.
-                if (!_ortalandi && _ben != null) {
-                  _c?.moveCamera(CameraUpdate.newLatLngZoom(_ben!, 15));
-                }
-                _ortalandi = true;
-                _ciz();
-              },
+              stilHazir: _haritaStiliHazir,
             ),
             Positioned(
               right: 12,

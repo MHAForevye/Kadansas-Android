@@ -6,8 +6,7 @@ import '../core/depo.dart';
 import '../core/kadansas_ui.dart';
 import '../core/tema.dart';
 import '../data/sunucu.dart';
-import '../destek/ekranlar.dart';
-import '../destek/servis.dart';
+import '../garage/garaj_ekrani.dart';
 import 'anket.dart';
 import 'ev_sec.dart';
 import 'metinler.dart';
@@ -138,9 +137,6 @@ class _ProfilSekmesiState extends State<ProfilSekmesi> {
     setState(() => _bulutMesgul = true);
     try {
       await sunucu.epostaIleGiris(email, parola);
-      await depo.yaz('ds_envanter', null);
-      destek.sifirla(); // önceki hesabın hediyeleri görünmesin
-      await destek.yukle();
       final indirilen = await sunucu.surusYedekleriniEsitle();
       if (mounted) setState(() => _yedekDurum =
           'Hesaba giriş yapıldı. $indirilen sürüş buluttan geri yüklendi; bu telefondaki kayıtlar da yedeklendi.');
@@ -187,7 +183,6 @@ class _ProfilSekmesiState extends State<ProfilSekmesi> {
       sunucu.oturumBilgisiniTemizle();
       // Yerel fotoğraflar, sürüş izleri ve ayarlar tek işlemde temizlenir.
       await depo.herSeyiSil();
-      destek.sifirla();
       if (!mounted) return;
       Navigator.pushAndRemoveUntil(context,
           MaterialPageRoute(builder: (_) => const Tanitim()), (_) => false);
@@ -222,6 +217,15 @@ class _ProfilSekmesiState extends State<ProfilSekmesi> {
               ])),
             ]),
           ),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.pedal_bike, size: 32, color: maviKoyu),
+              title: const Text('Bisiklet garajım', style: TextStyle(fontWeight: FontWeight.w800)),
+              subtitle: const Text('Kendi bisikletini veya hayalindeki tasarımı oluştur.'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _sayfa(const GarajEkrani()),
+            ),
+          ),
           TextField(
             controller: _ad,
             maxLength: 30,
@@ -233,7 +237,6 @@ class _ProfilSekmesiState extends State<ProfilSekmesi> {
             onSubmitted: (_) => _adKaydet(),
           ),
           if (_guven != null) Text(_guven!),
-          const ProfilDestekBolumu(),
           const Anket(),
           const SizedBox(height: 16),
           Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(

@@ -31,9 +31,15 @@ Kalıcı release imzası için önce `keytool -genkeypair -v -keystore kadansas-
 
 Web ve Android aynı Supabase projesini kullanacaksa yeni/boş projede [`supabase/ortak-proje-kurulumu.sql`](supabase/ortak-proje-kurulumu.sql) dosyasını bir kez çalıştır. Yalnız Android kurulumu yapıyorsan [`supabase/sema.sql`](supabase/sema.sql), ardından [`supabase/security-hardening.sql`](supabase/security-hardening.sql) dosyalarını çalıştır. Authentication bölümünde **Anonymous sign-ins** seçeneğini etkinleştir. Önemli: Android ilk açılışta anonim oturum açar. Profil bölümünde **Bu hesabı e-posta ile koru** seçeneğiyle mevcut anonim hesabını e-posta/şifre kimliğine bağlayabilirsin; böylece aynı kullanıcı kimliği ve sürüş yedekleri korunur. Yeni telefonda **Mevcut hesabıma giriş yap** ile aynı e-posta/şifreyi kullanınca bulut sürüşleri yerel geçmişe indirilir. E-posta doğrulaması açıksa Supabase'in gönderdiği onay bağlantısına tıklamalısın. Android ve web hesapları otomatik olarak birleşmez; web ile ortak kimlik/OAuth bağlantısı bu pakette hâlâ kapsam dışıdır. Kalıcı bulut sürüş yedeği için `ride_backups` tablosunu kuran ortak SQL veya `security-hardening.sql` migration'ı uygulanmalıdır. Mevcut Android veritabanına yalnızca bu özelliği eklemek için [`supabase/ride-backup-migration.sql`](supabase/ride-backup-migration.sql) dosyasını çalıştır. Bu tablo anon oturumlara kapalıdır; sürüş yedekleri yalnızca e-posta/şifre ile kalıcılaştırılmış hesapta etkinleşir. E-posta/şifre hesabına bağlamadan sürüşler buluta yedeklenmez; yalnızca telefonda kalır. Uygulamayı silmeden veya telefon değiştirmeden önce Profil bölümünden kalıcı hesabı oluşturup yedeklemenin tamamlandığını görmelisin. APK iş akışı, release derlemesinden önce `flutter test` çalıştırır; testlerden biri başarısız olursa APK üretilmez. Güvenlik migration'ı 8 karakterli grup kodu, grup sahibi onayı, profil görünürlüğü ve 7 günlük hesap yaşı denetimi ekler. Bir geçidi panelden onaylamak için Supabase SQL Editor'de yönetici olarak `UPDATE public.crossings SET admin_onayli = true WHERE id = '<gecit-uuid>';` çalıştır. Güncel güvenlik SQL'i, değişiklikten sonra geçit durumunu ve sürücü sayacını otomatik hesaplar.
 
-## Destek sistemi
+## Bisiklet garajı
 
-Kurulum, yönetici hesabı, hediye kataloğu ve ödeme altyapısının mevcut durumu için [`DESTEK_SISTEMI.md`](DESTEK_SISTEMI.md) dosyasını izle.
+Profil → **Bisiklet garajım** yolundan kendi bisikletini, hayalindeki modeli veya bir konsepti oluşturabilirsin. Bisiklet tipi, kadro ve ayrı parça renkleri, gidon, sele, tekerlek ölçüsü, jant türü, maşa, fren, aktarma, pedal ve aksesuar seçimleri cihazda yerel olarak saklanır. Ana bisikletin rengi, ana haritadaki konum işaretinin bisiklet rengini belirler. Konum işareti hareket yönüne göre dönen bisiklet siluetidir.
+
+Fotoğrafla başlama özelliği **DEMO**'dur: fotoğraf otomatik tanınmaz, sunucuya gönderilmez ve Garaj kaydına eklenmez; yalnızca düzenleyicide geçici referans olarak kullanılır. Kullanıcı aile seçerek en fazla üç örnek başlangıç modeli görür; tüm parçaları kendisi değiştirebilir. Garaj önizlemesi şu an 2B şemadır, gerçek 3B model değildir. Gerçek 3B için ayrıca doğrulanmış GLB varlıkları ve bir 3B görüntüleme motoru gerekir.
+
+## Eski destek/hediye yaması
+
+Eski dijital hediye, profil süsü, rozet/çerçeve, kapak ve vitrin akışları uygulamadan kaldırılmıştır. Eski 36 hediye görseli ve destek ekranı dosyaları artık kaynak paketinde bulunmaz. Yalnızca eski kayıt şemasını anlamak için gerekli model/servis referansları, test ve Supabase geçmişi arşiv olarak bırakılmıştır; yeni Garaj bunlara bağlı değildir. Eski destek akışı yeni sürümde kullanıcıya sunulmaz.
 
 ## Yerelde çalıştırma
 
@@ -63,14 +69,16 @@ APK yolu: `build/app/outputs/flutter-apk/app-release.apk`.
 - `lib/routing/`: BRouter rota isteği, rota modeli ve paylaşım.
 - `lib/album/`: Yerel albüm, fotoğraf/not paylaşımı ve akış.
 - `lib/group/`: Grup sürüşü ve grup konum işlemleri.
+- `lib/garage/`: Yerel bisiklet garajı, tasarım düzenleyici ve 2B önizleme.
 - `lib/privacy/`: Gizlilik açıklaması ve ev bölgesi maskeleme.
-- `lib/core/kadansas_ui.dart`: Ortak tasarım bileşenleri ve 24 özel ikon.
-- `assets/icons/`: İkonların SVG kaynakları ve Flutter PNG sürümleri.
+- `lib/core/kadansas_ui.dart`: Diğer mevcut ekranlarda kullanılan ortak tasarım bileşenleri ve işlev ikonları.
+- `assets/icons/`: Mevcut gezinme/harita/işlev ikonları ve bisiklet GPS konum işareti. Eski hediye görselleri ve dekoratif ikon seti kaynak paketinden çıkarılmıştır.
 - `assets/ikon.png`: İlk açılış ekranında kullanılan krem tema uygulama simgesi.
 - `android_res/`: Krem temalı Android başlatıcı simgeleri (adaptive foreground/background ve yoğunluk boyutları).
 - `.github/workflows/apk.yml`: Sabit Flutter sürümüyle APK derleme, Actions Artifact ve etiketli Release.
 - `.github/workflows/flutter-test.yml`: Flutter testleri.
 - `test/routing_model_test.dart`, `test/route_preferences_test.dart`, `test/gpx_export_test.dart`: Rota JSON, web ile rota parametre eşitliği ve GPX üretim testleri.
+- `test/garaj_model_test.dart`: Garaj modelinin kayıt/dönüşüm ve eski kayıtlarla geriye uyumluluk testleri.
 - `supabase/ortak-proje-kurulumu.sql`: Web + Android için tek proje şeması.
 - `supabase/security-hardening.sql`: Grup onayı, gizlilik, oy/şikayet yaşı, yönetici geçit onayı ve kullanıcıya özel `ride_backups` tablosu.
 - `supabase/ride-backup-migration.sql`: Mevcut Supabase projesine kalıcı sürüş yedeği tablosu ve anonim oturuma kapalı RLS politikaları.

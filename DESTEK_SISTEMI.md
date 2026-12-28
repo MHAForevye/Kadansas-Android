@@ -1,3 +1,5 @@
+> **ARŞİV NOTU — ESKİ SİSTEM:** Bu belge önceki dijital hediye/destek yamasını açıklar. Garaj sürümünde bu satın alma ve hediye arayüzleri kullanıcıya sunulmaz. Aşağıdaki teknik bilgiler yalnızca tarihsel/geri dönüş referansı içindir; yeni Garaj bunlara bağlı değildir. Veritabanı tabloları ayrıca yedek ve migration planı olmadan silinmemelidir.
+
 # Geliştiriciye destek ve dijital hediye sistemi
 
 ## Kurulum
