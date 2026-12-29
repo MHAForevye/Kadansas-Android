@@ -122,7 +122,7 @@ def main() -> None:
     if not callback_scheme or not re.fullmatch(r'[A-Za-z0-9_.]+', callback_scheme):
         fail('PACKAGE_NAME geçerli bir Android paket adı değil.')
     if f'android:scheme="{callback_scheme}"' not in text:
-        activity_tag = re.search(r'<activity\\b[^>]*>', text, flags=re.S)
+        activity_tag = re.search(r'<activity\b[^>]*>', text, flags=re.S)
         if not activity_tag:
             fail('Deep link eklemek için <activity> etiketi bulunamadı.')
         close = text.find('</activity>', activity_tag.end())
