@@ -35,6 +35,9 @@ class MainActivity : FlutterActivity() {
                     if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
                     Yerel.kur(applicationContext); Yerel.yenile(applicationContext); r.success(null)
                 }
+                "arkaPlan" -> { moveTaskToBack(true); r.success(null) }
+                "widget0", "widget1", "widget2", "widget3" ->
+                    r.success(if (Yerel.sabitle(applicationContext, m.method.last() - '0')) "1" else "0")
                 else -> r.notImplemented()
             }
         }

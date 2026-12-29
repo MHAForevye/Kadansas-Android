@@ -56,6 +56,14 @@ object Yerel {
             .setContentIntent(ac(c, hedef)).setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).build())
     }
 
+    /** Android 8+: widget'ı ana ekrana ekleme penceresini açar. */
+    fun sabitle(c: Context, i: Int): Boolean {
+        if (Build.VERSION.SDK_INT < 26) return false
+        val m = AppWidgetManager.getInstance(c)
+        return m.isRequestPinAppWidgetSupported &&
+            m.requestPinAppWidget(ComponentName(c, widgetlar[i]), null, null)
+    }
+
     fun yenile(c: Context) {
         val m = AppWidgetManager.getInstance(c)
         widgetlar.forEachIndexed { tur, k -> m.getAppWidgetIds(ComponentName(c, k)).forEach { ciz(c, m, it, tur) } }
