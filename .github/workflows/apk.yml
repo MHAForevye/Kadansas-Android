@@ -135,10 +135,21 @@ jobs:
         run: flutter test
 
       - name: Release APK derle
+        env:
+          SB_URL: ${{ secrets.SUPABASE_URL || vars.SUPABASE_URL }}
+          SB_KEY: ${{ secrets.SUPABASE_ANON_KEY || vars.SUPABASE_ANON_KEY }}
+        shell: bash
         run: |
+          set -Eeuo pipefail
+          SB_URL="$(printf '%s' "$SB_URL" | tr -d '[:space:]')"
+          SB_KEY="$(printf '%s' "$SB_KEY" | tr -d '[:space:]')"
+          if [[ -z "$SB_URL" || -z "$SB_KEY" ]]; then
+            echo '::error::SUPABASE_URL veya SUPABASE_ANON_KEY boş.'
+            exit 1
+          fi
           flutter build apk --release \
-            --dart-define=SUPABASE_URL="${{ vars.SUPABASE_URL }}" \
-            --dart-define=SUPABASE_ANON_KEY="${{ vars.SUPABASE_ANON_KEY }}"
+            --dart-define=SUPABASE_URL="$SB_URL" \
+            --dart-define=SUPABASE_ANON_KEY="$SB_KEY"
 
       - name: APK dosyasını adlandır
         run: cp build/app/outputs/flutter-apk/app-release.apk Kadansas.apk
