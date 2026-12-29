@@ -1,6 +1,40 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+
+import 'garaj_model.dart';
+
+Color _hex(String h) => Color(int.parse('FF${h.replaceFirst('#', '')}', radix: 16));
+
+/// Garajdaki bisikleti harita ikonu olarak saydam PNG'ye çizer.
+Future<Uint8List> bisikletIkonu(GarajBisikleti b) async {
+  final kayit = ui.PictureRecorder();
+  final canvas = Canvas(kayit)..scale(.6);
+  BisikletCizimi(
+    kadroRengi: _hex(b.kadroRengi),
+    ikincilRenk: _hex(b.ikincilRenk),
+    jantRengi: _hex(b.jantRengi),
+    yanakRengi: _hex(b.yanakRengi),
+    gidonBandiRengi: _hex(b.gidonBandiRengi),
+    seleRengi: _hex(b.seleRengi),
+    fren: b.fren,
+    jantTipi: b.jantTipi,
+    masaTipi: b.masaTipi,
+    aktarma: b.aktarma,
+    pedal: b.pedal,
+    tip: b.tip,
+    gidon: b.gidon,
+    sele: b.sele,
+    teker: b.teker,
+    aksesuarlar: b.aksesuarlar,
+  )._ressam.paint(canvas, const Size(340, 210));
+  final resim = await kayit.endRecording().toImage(204, 126);
+  final veri = await resim.toByteData(format: ui.ImageByteFormat.png);
+  resim.dispose();
+  return veri!.buffer.asUint8List();
+}
 
 /// Garajın ilk sürümündeki hafif, etkileşimli 2B bisiklet önizlemesi.
 /// Gerçek 3B model değildir; GLB varlıkları geldiğinde bu alan değiştirilebilir.
@@ -44,9 +78,7 @@ class BisikletCizimi extends StatelessWidget {
   final List<String> aksesuarlar;
   final bool compact;
 
-  @override
-  Widget build(BuildContext context) => CustomPaint(
-        painter: _BisikletPainter(
+  CustomPainter get _ressam => _BisikletPainter(
           kadroRengi: kadroRengi,
           ikincilRenk: ikincilRenk,
           jantRengi: jantRengi,
@@ -63,7 +95,11 @@ class BisikletCizimi extends StatelessWidget {
           sele: sele,
           teker: teker,
           aksesuarlar: aksesuarlar,
-        ),
+      );
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+        painter: _ressam,
         child: SizedBox(
           width: double.infinity,
           height: compact ? 112 : 210,

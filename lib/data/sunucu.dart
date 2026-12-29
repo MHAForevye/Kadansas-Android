@@ -171,6 +171,7 @@ class Sunucu {
     }
     await _kaydet(r);
     await depo.yaz('hesap_eposta', eposta.trim().toLowerCase());
+    await depo.yaz('hesap_eposta_bekliyor', null);
   }
 
   String _authHatasi(http.Response r) {
@@ -251,16 +252,6 @@ class Sunucu {
       throw const Hata('Sürüş yedeği için önce hesabını e-posta/şifre ile kalıcılaştır.');
     }
     await oturum();
-    // Yerelde silinmiş kayıtlar, bağlantı yokken silindiyse de buluttan
-    // geri gelmemelidir. Başarılı uzak silmeden sonra tombstone temizlenir.
-    final silinenler = depo.silinmisSurusler;
-    for (final id in silinenler) {
-      try {
-        await _surusDeleteRemote(id);
-        await depo.surusSilmeEsitlendi(id);
-      } catch (_) {}
-    }
-    final bekleyenSilinenler = depo.silinmisSurusler;
     final uzak = <dynamic>[];
     for (var offset = 0;; offset += 1000) {
       final sayfa = await sec(
@@ -274,8 +265,15 @@ class Sunucu {
       if (payload is! Map) continue;
       final veri = Map<String, dynamic>.from(payload);
       final id = (veri['id'] ?? satir['ride_id'])?.toString();
-      if (id == null || !RegExp(r'^[A-Za-z0-9_-]{1,80}$').hasMatch(id) ||
-          bekleyenSilinenler.contains(id)) continue;
+      if (id == null || !RegExp(r'^[A-Za-z0-9_-]{1,80}$').hasMatch(id)) continue;
+      // Silinen sürüş indirilmez, buluttaki kopyası yeniden silinir. Liste her
+      // satırda okunur: eşitleme sürerken de silme yapılabilir.
+      if (depo.silinmisSurusler.contains(id)) {
+        try {
+          await _surusDeleteRemote(id);
+        } catch (_) {} // sonraki eşitlemede yine denenir
+        continue;
+      }
       veri['id'] = id;
       // Özet listesinde görünen fakat GPS dosyası kaybolmuş kayıtları da onar.
       if (await depo.surusOku(id) == null) {
@@ -319,7 +317,6 @@ class Sunucu {
   Future<void> surusYedeginiSil(String id) async {
     if (!hazir || kimlik == null) return;
     await _surusDeleteRemote(id);
-    await depo.surusSilmeEsitlendi(id);
   }
 
   Map<String, String> get basliklar => {

@@ -67,6 +67,28 @@ class _SurSekmesiState extends State<SurSekmesi> {
     }
   }
 
+  /// Bu hafta ve bu ayın toplamları.
+  Widget _ozet() {
+    final n = DateTime.now();
+    String satir(String ad, DateTime bas) {
+      final l = depo.surusler.where((h) {
+        final t = DateTime.tryParse('${h['baslangic']}')?.toLocal();
+        return t != null && !t.isBefore(bas);
+      }).toList();
+      double top(String k) =>
+          l.fold(0.0, (t, h) => t + (h[k] as num? ?? 0).toDouble());
+      return '$ad: ${mesafeYazisi(top('mesafe'))} · ${sureYazisi(top('sure_s'))} · ${l.length} sürüş';
+    }
+
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.bar_chart),
+        title: Text(satir('Bu hafta', DateTime(n.year, n.month, n.day - n.weekday + 1))),
+        subtitle: Text(satir('Bu ay', DateTime(n.year, n.month))),
+      ),
+    );
+  }
+
   void _sur([Rota? r]) => Navigator.push(
       context, MaterialPageRoute(builder: (_) => SurusEkrani(rota: r)));
 
@@ -243,6 +265,7 @@ class _SurSekmesiState extends State<SurSekmesi> {
                   ),
                 ),
               ),
+            _ozet(),
             const Padding(
               padding: EdgeInsets.fromLTRB(4, 18, 4, 8),
               child: Text('Sürüş geçmişim', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
@@ -257,8 +280,15 @@ class _SurSekmesiState extends State<SurSekmesi> {
                 trailing: IconButton(icon: const Icon(Icons.delete_outline), onPressed: () async {
                   final ok = await onayla(context, 'Sürüş kaydı silinsin mi?', 'Bu işlem geri alınamaz.', evet: 'Sil');
                   if (ok) {
-                    await depo.surusSil(h['id'] as String);
-                    try { await sunucu.surusYedeginiSil(h['id'] as String); } catch (_) {}
+                    final id = h['id'] as String;
+                    await depo.surusSil(id);
+                    try {
+                      await sunucu.surusYedeginiSil(id);
+                    } catch (_) {
+                      if (mounted && sunucu.hesapEpostasi != null) {
+                        bildir(context, 'Sürüş telefondan silindi. Bulut kopyası sonraki eşitlemede silinecek.');
+                      }
+                    }
                     if (mounted) setState(() {});
                   }
                 }),

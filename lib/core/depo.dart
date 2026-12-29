@@ -211,14 +211,10 @@ class Depo extends ChangeNotifier {
   Set<String> get silinmisSurusler =>
       (jsonDecode(oku('silinmis_surusler') ?? '[]') as List).cast<String>().toSet();
 
-  Future<void> surusSilmeEsitlendi(String id) async {
-    final liste = silinmisSurusler..remove(id);
-    await yaz('silinmis_surusler', jsonEncode(liste.toList()));
-  }
-
   Future<void> surusSil(String id) async {
     if (!RegExp(r'^[A-Za-z0-9_-]{1,80}$').hasMatch(id)) return;
-    // Çevrimdışıyken silinen sürüş, sonraki bulut eşitlemesinde geri gelmesin.
+    // Silinen sürüş eşitlemede geri gelmesin. Bu not kalıcıdır: başka bir
+    // telefon kaydı buluta yeniden gönderebilir.
     final silinen = silinmisSurusler..add(id);
     await yaz('silinmis_surusler', jsonEncode(silinen.toList()));
     final liste = surusler..removeWhere((e) => e['id'] == id);

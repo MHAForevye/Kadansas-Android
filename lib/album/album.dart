@@ -359,6 +359,12 @@ class _PaylasimEkleState extends State<PaylasimEkle> {
             'gorunurluk': gorunurluk,
           });
         } catch (e) {
+          if (uzakFoto != null) {
+            try {
+              await sunucu.fotoSil(uzakFoto);
+              uzakFoto = null;
+            } catch (_) {}
+          }
           gorunurluk = 'ben';
           uyari = 'Telefona kaydedildi ama paylaşılamadı: ${hataYazisi(e)}';
         }

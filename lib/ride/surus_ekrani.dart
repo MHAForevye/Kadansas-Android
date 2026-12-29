@@ -20,7 +20,6 @@ import 'ses.dart';
 
 IconData _ok(Talimat? t) {
   if (t == null) return Icons.straight;
-  if (t.gecit) return Icons.directions_walk;
   if (t.uDonus) return Icons.u_turn_left;
   final m = t.metin;
   if (m.startsWith('Döner')) return Icons.roundabout_right;
@@ -34,20 +33,28 @@ IconData _ok(Talimat? t) {
   return Icons.turn_slight_right;
 }
 
+/// Ekrandan çıkılsa da süren sürüş; yoksa null.
+final aktifSurus = ValueNotifier<SurusMotoru?>(null);
+
 class SurusEkrani extends StatefulWidget {
   const SurusEkrani({super.key, this.rota, this.devam});
   final Rota? rota;
   final Map<String, dynamic>? devam;
   static bool get acik => surusAcik.value;
+  static int _ekranSayisi = 0;
+  static bool get ekranda => _ekranSayisi > 0;
   @override
   State<SurusEkrani> createState() => _SurusEkraniState();
 }
 
 class _SurusEkraniState extends State<SurusEkrani> {
-  late final SurusMotoru m = SurusMotoru(widget.rota, devam: widget.devam);
+  late final SurusMotoru m =
+      aktifSurus.value ?? SurusMotoru(widget.rota, devam: widget.devam);
   MapLibreMapController? _c;
   bool _stilHazir = false;
-  int _cizilen = -1;
+  List<Symbol> _semboller = [];
+  MapLibreMapController? _resimliHarita; // işaret resimleri yüklenen harita
+  int _cizilen = -1, _izBoyu = 0;
   String _uyeImzasi = '';
   Future<void> _cizim = Future.value();
   SesDurumu _sesDurumu = SesDurumu.hazir;
@@ -59,6 +66,16 @@ class _SurusEkraniState extends State<SurusEkrani> {
   @override
   void initState() {
     super.initState();
+    SurusEkrani._ekranSayisi++;
+    if (aktifSurus.value != null &&
+        widget.rota != null &&
+        !identical(widget.rota, m.rota)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          bildir(context, 'Devam eden sürüş var. Yeni rota için önce onu bitir.');
+        }
+      });
+    }
     surusAcik.value = true;
     m.addListener(_guncelle);
     // Ses ve konum ayarlarından dönünce yeniden bak.
@@ -108,8 +125,12 @@ class _SurusEkraniState extends State<SurusEkrani> {
   void dispose() {
     _yasam.dispose();
     m.removeListener(_guncelle);
-    m.dispose();
-    surusAcik.value = false;
+    SurusEkrani._ekranSayisi--;
+    // Süren sürüş ekranla birlikte kapanmaz.
+    if (aktifSurus.value != m) {
+      m.dispose();
+      surusAcik.value = false;
+    }
     super.dispose();
   }
 
@@ -118,29 +139,61 @@ class _SurusEkraniState extends State<SurusEkrani> {
 
   void _guncelle() {
     if (!mounted) return;
+    if (m.basladi && !_kapaniyor && aktifSurus.value != m) aktifSurus.value = m;
     setState(() {});
-    if (_stilHazir && (m.surum != _cizilen || _imza != _uyeImzasi)) _ciz();
+    if (_stilHazir && (m.surum != _cizilen ||
+            _imza != _uyeImzasi ||
+            m.iz.length >= _izBoyu + 5)) _ciz();
   }
 
   void _ciz() {
     _cizilen = m.surum;
     _uyeImzasi = _imza;
+    _izBoyu = m.iz.length;
     _cizim = _cizim.then((_) async {
       final c = _c;
       if (c == null || !mounted) return;
       await c.clearLines();
       await c.clearCircles();
+      if (!identical(_resimliHarita, c)) {
+        try {
+          await isaretleriHazirla(c);
+          _resimliHarita = c;
+        } catch (_) {
+          // Resim yüklenemese de rota çizilsin; sonraki çizimde yeniden denenir.
+        }
+      }
+      try {
+        if (_semboller.isNotEmpty) await c.removeSymbols(_semboller);
+      } catch (_) {} // stil yenilendiyse eski işaretler zaten yoktur
+      _semboller = [];
+      // Gidilen yol arkada çizgi olarak kalır.
+      if (m.iz.length > 1) {
+        await rotaCiz(c, List.of(m.iz), renk: '#3E9B5F', kalinlik: 5);
+      }
       final r = m.rota;
       if (r != null) {
         await rotaCiz(c, r.cizgi, kalinlik: 8);
         for (final n in r.istasyonlar) {
-          await daireCiz(c, n.yer, maviHex);
+          if (n.tur == 'mola') {
+            _semboller.add(await isaretKoy(c, n.yer, 'mola'));
+          } else {
+            await daireCiz(c, n.yer, maviHex);
+          }
         }
         await daireCiz(c, r.cizgi.last, kirmiziHex, yaricap: 10);
+        for (final t in r.talimatlar) {
+          if (t.gecit) {
+            _semboller.add(await isaretKoy(c, r.cizgi[t.sira], 'gecit'));
+          }
+        }
+        for (var i = 0; i < r.hedefler.length - 1; i++) {
+          _semboller.add(await isaretKoy(c, r.hedefler[i], 'durak'));
+        }
       }
       for (final g in m.gecitler) {
         if (g.rotadaKullanilir) {
-          await daireCiz(c, g.yer, g.renk, yaricap: 5);
+          _semboller.add(await isaretKoy(c, g.yer, g.resim));
         }
       }
       for (final u in m.uyeler) {
@@ -167,6 +220,7 @@ class _SurusEkraniState extends State<SurusEkrani> {
     setState(() => _kapaniyor = true);
     if (m.gidilen < enKisaSurus) {
       await m.bitir();
+      aktifSurus.value = null;
       if (!mounted) return;
       bildir(context, 'Yol gidilmediği için sürüş kaydedilmedi.');
       Navigator.pop(context);
@@ -195,6 +249,7 @@ class _SurusEkraniState extends State<SurusEkrani> {
       return;
     }
     await m.bitir();
+    aktifSurus.value = null;
     String? yedekUyarisi;
     if (sunucu.hazir && sunucu.hesapEpostasi != null) {
       try {
@@ -223,6 +278,8 @@ class _SurusEkraniState extends State<SurusEkrani> {
   }
 
   Future<void> _tercihler() async {
+    String secim() => '${depo.gecis}|${depo.kopru}|${depo.yolTercihi}';
+    final once = secim();
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -230,7 +287,7 @@ class _SurusEkraniState extends State<SurusEkrani> {
           child: SingleChildScrollView(
               padding: EdgeInsets.all(16), child: Anket())),
     );
-    await m.tercihDegisti();
+    if (secim() != once) await m.tercihDegisti();
   }
 
   Widget _ustKart() {
@@ -261,6 +318,12 @@ class _SurusEkraniState extends State<SurusEkrani> {
         ],
       ),
       child: Row(children: [
+        IconButton(
+            tooltip: 'Uygulamada gezin (sürüş devam eder)',
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.keyboard_arrow_down,
+                color: Colors.white, size: 30),
+            onPressed: () => Navigator.maybePop(context)),
         Container(
           width: 48,
           height: 48,
@@ -270,7 +333,9 @@ class _SurusEkraniState extends State<SurusEkrani> {
             border: Border.all(color: asfalt, width: 1.5),
           ),
           alignment: Alignment.center,
-          child: Icon(_ok(t), color: maviKoyu, size: 30),
+          child: t?.gecit == true
+              ? const KadansasIcon('gecit', size: 34)
+              : Icon(_ok(t), color: maviKoyu, size: 30),
         ),
         const SizedBox(width: 12),
         Expanded(
@@ -536,10 +601,7 @@ class _SurusEkraniState extends State<SurusEkrani> {
       MaterialPageRoute(builder: (_) => CanliAnaliz(motor: m)));
 
   Widget _surus() => PopScope(
-        canPop: false,
-        onPopInvokedWithResult: (cikti, _) {
-          if (!cikti) _bitir();
-        },
+        canPop: !_kapaniyor, // geri tuşu sürüşü bitirmez, ekranı küçültür
         child: Scaffold(
           body: SafeArea(
             child: Column(children: [
@@ -558,6 +620,7 @@ class _SurusEkraniState extends State<SurusEkrani> {
                     },
                     stilHazir: () {
                       _stilHazir = true;
+                      _resimliHarita = null;
                       _ciz();
                     },
                   ),
@@ -672,7 +735,9 @@ class _OzetEkraniState extends State<OzetEkrani> {
   late final _ad = TextEditingController(
       text: 'Sürüş ${DateTime.now().day}.${DateTime.now().month}');
   String _gorunurluk = 'ben';
-  bool _varisGizli = true, _mesgul = false;
+  bool _varisGizli = true, _mesgul = false, _paylasimDenendi = false;
+  // Sabit kimlik: "Kaydet"e tekrar basmak kopya açmaz, aynı rotayı günceller.
+  final _rotaId = yeniKimlik();
 
   @override
   void dispose() {
@@ -683,11 +748,14 @@ class _OzetEkraniState extends State<OzetEkrani> {
   Future<void> _kaydet() async {
     setState(() => _mesgul = true);
     try {
-      final rota =
-          cizgidenRota(_ad.text.trim().isEmpty ? 'Sürüş' : _ad.text.trim(),
-              widget.iz);
+      final ad = _ad.text.trim().isEmpty ? 'Sürüş' : _ad.text.trim();
+      final rota = Rota.fromJson(
+          cizgidenRota(ad, widget.iz).toJson()..['id'] = _rotaId);
       await depo.rotaEkle(rota);
       await depo.ziyaretEkle(rota.id);
+      // Önceki deneme, yanıtı kaybolsa da sunucuya yazılmış olabilir. Önce onu
+      // kaldır: aynı kimlik ikinci kez eklenemez, görünürlük de değişmiş olabilir.
+      if (_paylasimDenendi) await sunucu.sil('routes?id=eq.${rota.id}');
       if (_gorunurluk != 'ben') {
         final merkez =
             _varisGizli ? await depo.gizliVaris(widget.iz.last) : null;
@@ -700,6 +768,7 @@ class _OzetEkraniState extends State<OzetEkrani> {
         for (final p in parcalar) {
           uzunluk += cizgiUzunlugu(p);
         }
+        _paylasimDenendi = true;
         await sunucu.ekle('routes', {
           'id': rota.id,
           'ad': rota.ad,
@@ -713,8 +782,11 @@ class _OzetEkraniState extends State<OzetEkrani> {
       if (mounted) Navigator.pop(context);
     } catch (e) {
       if (mounted) {
-        bildir(context, 'Rota telefona kaydedildi ama paylaşılamadı: '
-            '${hataYazisi(e)}');
+        final sorun = _gorunurluk == 'ben'
+            ? 'önceki paylaşım kaldırılamadı'
+            : 'paylaşılamadı';
+        bildir(context,
+            'Rota telefona kaydedildi ama $sorun: ${hataYazisi(e)}');
         setState(() => _mesgul = false);
       }
     }

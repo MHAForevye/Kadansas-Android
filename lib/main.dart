@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:maplibre_gl/maplibre_gl.dart' show MapLibreMap;
 
 import 'album/akis.dart';
 import 'album/album.dart';
@@ -18,6 +19,9 @@ import 'data/sunucu.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Android: harita arka plandan/sekmeden dönünce gri-siyah kalmasın diye
+  // TextureView kullanılır (flutter-maplibre-gl #1228). İlk haritadan önce ayarlanmalı.
+  MapLibreMap.useHybridComposition = true;
   await depo.yukle();
   bekleyenKonumSil(); // beklemeden
   runApp(const Uygulama());
@@ -154,12 +158,12 @@ class _AnaState extends State<Ana> {
           !SurusEkrani.acik &&
           (ac == 'sur' || _yarimKimligi(yarim) != _ertelenen)) {
         await _yarimSurusuSor();
-      } else if (ac == 'sur' && !SurusEkrani.acik) {
-        await Navigator.push(context, MaterialPageRoute(builder: (_) => const SurusEkrani()));
+      } else if (ac == 'sur' && !SurusEkrani.ekranda) {
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const SurusEkrani()));
       } else if (ac == 'istatistik') {
         setState(() => secili = 2);
       } else if (ac == 'hedef') {
-        await Navigator.push(context, MaterialPageRoute(builder: (_) => const Bildirimler()));
+        Navigator.push(context, MaterialPageRoute(builder: (_) => const Bildirimler()));
       }
     } finally {
       _mesgul = false;
@@ -229,7 +233,8 @@ class _AnaState extends State<Ana> {
         route = routeData is Map ? Rota.fromJson(routeData) : null;
       } catch (_) {} // bozuk rota sürüşü engellemesin
       _ertelenen = _yarimKimligi(data);
-      await Navigator.push(
+      // Beklenmez: yoksa sürüş ekranı açıkken widget dokunuşları yok sayılır.
+      Navigator.push(
           context,
           MaterialPageRoute(
               builder: (_) => SurusEkrani(rota: route, devam: data)));
@@ -263,8 +268,44 @@ class _AnaState extends State<Ana> {
         const ProfilSekmesi(),
       ];
 
+  /// Sürüş sürerken alt menünün üstünde görünen dönüş düğmesi.
+  Widget _surusSeridi() => ValueListenableBuilder(
+        valueListenable: aktifSurus,
+        builder: (_, m, __) => m == null
+            ? const SizedBox.shrink()
+            : ListenableBuilder(
+                listenable: m,
+                builder: (context, __) => Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: FilledButton.icon(
+                    icon: const Icon(Icons.pedal_bike),
+                    label: Text(
+                        '${m.duraklatildi ? 'Mola' : 'Sürüş sürüyor'} · ${mesafeYazisi(m.gidilen)} · Dön'),
+                    onPressed: () {
+                      if (SurusEkrani.ekranda) return;
+                      Navigator.push(context,
+                          MaterialPageRoute(builder: (_) => const SurusEkrani()));
+                    },
+                  ),
+                ),
+              ),
+      );
+
+  // Sürüş sürerken geri tuşu uygulamayı kapatmaz, arka plana alır.
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => ValueListenableBuilder(
+        valueListenable: aktifSurus,
+        builder: (_, m, child) => PopScope(
+          canPop: m == null,
+          onPopInvokedWithResult: (cikti, _) {
+            if (!cikti) yerel('arkaPlan');
+          },
+          child: child!,
+        ),
+        child: _iskelet(),
+      );
+
+  Widget _iskelet() => Scaffold(
         body: SafeArea(
           child: Column(children: [
             Expanded(
@@ -287,7 +328,9 @@ class _AnaState extends State<Ana> {
               heightFactor: 1,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 460),
-                child: Container(
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  _surusSeridi(),
+                  Container(
                   decoration: BoxDecoration(
                     color: beyaz,
                     borderRadius: BorderRadius.circular(24),
@@ -318,6 +361,7 @@ class _AnaState extends State<Ana> {
                     ),
                   ),
                 ),
+                ]),
               ),
             ),
           ),

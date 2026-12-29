@@ -27,7 +27,6 @@ import 'osm.dart';
 const _noktaRengi = {
   'su': maviHex,
   'tamir': amberHex,
-  'mola': morHex,
   'manzara': morHex,
   'kullanici': morHex,
 };
@@ -48,6 +47,8 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
   bool _onPlanda = true, _konumAraniyor = false;
   String? _konumSorunu;
   Symbol? _bisikletSembol;
+  List<Symbol> _semboller = []; // konum bisikleti dışındaki işaretler
+  MapLibreMapController? _resimliHarita; // işaret resimleri yüklenen harita
   bool _bisikletResmiHazir = false, _bisikletGuncelleniyor = false, _bisikletTekrarGuncelle = false;
   double _sonYon = 0;
   String _sonBisikletRengi = '#4D83C5';
@@ -236,6 +237,7 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
         iconHaloColor: '#FFFFFF',
         iconHaloWidth: 2.5,
         iconOpacity: 1,
+        zIndex: 10, // konum her işaretin üstünde
       );
       if (_bisikletSembol == null) {
         _bisikletSembol = await c.addSymbol(secenek);
@@ -257,6 +259,7 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
     _stilHazir = true;
     _bisikletSembol = null;
     _bisikletResmiHazir = false;
+    _resimliHarita = null;
     if (!_ortalandi && _ben != null) {
       _c?.moveCamera(CameraUpdate.newLatLngZoom(_ben!, 15));
     }
@@ -277,26 +280,51 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
       if (c == null || !_stilHazir || !mounted) return;
       await c.clearLines();
       await c.clearCircles();
+      if (!identical(_resimliHarita, c)) {
+        try {
+          await isaretleriHazirla(c);
+          _resimliHarita = c;
+        } catch (_) {
+          // Resim yüklenemese de rota çizilsin; sonraki çizimde yeniden denenir.
+        }
+      }
+      // clearSymbols konum bisikletini de silerdi.
+      try {
+        if (_semboller.isNotEmpty) await c.removeSymbols(_semboller);
+      } catch (_) {} // stil yenilendiyse eski işaretler zaten yoktur
+      _semboller = [];
       for (var i = 0; i < _secenekler.length; i++) {
         if (i != _secili) {
           await rotaCiz(c, _secenekler[i].cizgi, renk: griHex, kalinlik: 4);
         }
       }
       if (_secili < _secenekler.length) {
-        await rotaCiz(c, _secenekler[_secili].cizgi);
+        final r = _secenekler[_secili];
+        await rotaCiz(c, r.cizgi);
+        for (final t in r.talimatlar) {
+          if (t.gecit) {
+            _semboller.add(await isaretKoy(c, r.cizgi[t.sira], 'gecit'));
+          }
+        }
       }
       for (final n in [..._istasyonlar, ...depo.noktalar]) {
-        await daireCiz(c, n.yer, _noktaRengi[n.tur] ?? morHex,
-            veri: {'tur': 'nokta', 'id': n.id});
+        final veri = {'tur': 'nokta', 'id': n.id};
+        if (n.tur == 'mola') {
+          _semboller.add(await isaretKoy(c, n.yer, 'mola', veri: veri));
+        } else {
+          await daireCiz(c, n.yer, _noktaRengi[n.tur] ?? morHex, veri: veri);
+        }
       }
       for (final g in _gecitler) {
-        await daireCiz(c, g.yer, g.renk,
-            yaricap: 6, veri: {'tur': 'gecit', 'id': g.id});
+        _semboller.add(await isaretKoy(c, g.yer, g.resim,
+            veri: {'tur': 'gecit', 'id': g.id}));
       }
       for (var i = 0; i < _duraklar.length; i++) {
-        await daireCiz(c, _duraklar[i].yer,
-            i == _duraklar.length - 1 ? kirmiziHex : yesilHex,
-            yaricap: 10);
+        if (i < _duraklar.length - 1) {
+          _semboller.add(await isaretKoy(c, _duraklar[i].yer, 'durak'));
+        } else {
+          await daireCiz(c, _duraklar[i].yer, kirmiziHex, yaricap: 10);
+        }
       }
     }).catchError((_) {});
   }
@@ -503,7 +531,9 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
           for (final t in noktaAdlari.entries)
             ListTile(
                 dense: true,
-                leading: const Icon(Icons.bookmark_add_outlined),
+                leading: t.key == 'mola'
+                    ? const KadansasIcon('mola', size: 28)
+                    : const Icon(Icons.bookmark_add_outlined),
                 title: Text('Kaydet: ${t.value}'),
                 onTap: () => Navigator.pop(s, t.key)),
         ]),
@@ -556,12 +586,11 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
         final emin = await onayla(context, 'Yaya geçidi bildir',
             'Şu an bulunduğun yerde bir yaya geçidi mi var?');
         if (!emin || !mounted) return;
-        await gecitBildir(context, p);
+        if (!await gecitBildir(context, p)) return;
         if (mounted) bildir(context, 'Bildirimin kaydedildi, teşekkürler.');
       });
 
-  Future<void> _daireDokunuldu(Circle daire) async {
-    final veri = daire.data;
+  Future<void> _isaretDokunuldu(Map? veri) async {
     if (veri == null) return;
     if (veri['tur'] == 'gecit') {
       final g = _gecitler.where((x) => x.id == veri['id']);
@@ -918,7 +947,8 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
                 _stilHazir = false;
                 _bisikletSembol = null;
                 _bisikletResmiHazir = false;
-                c.onCircleTapped.add(_daireDokunuldu);
+                c.onCircleTapped.add((d) => _isaretDokunuldu(d.data));
+                c.onSymbolTapped.add((s) => _isaretDokunuldu(s.data));
               },
               stilHazir: _haritaStiliHazir,
             ),

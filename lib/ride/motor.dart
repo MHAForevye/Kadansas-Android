@@ -184,7 +184,10 @@ class SurusMotoru extends ChangeNotifier {
     _noktalar = depo.noktalar;
     if (!duraklatildi) _dinle();
     _yedekZamanlayici?.cancel();
-    _yedekZamanlayici = Timer.periodic(const Duration(seconds: 10), (_) => _yedekle(force: true));
+    _yedekZamanlayici = Timer.periodic(const Duration(seconds: 10), (_) {
+      _grupDurumuBak();
+      _yedekle(force: true);
+    });
     if (!duraklatildi) _grupZamanlayiciKur();
     if (!duraklatildi) ses.soyle('Sürüş başladı.');
     notifyListeners();
@@ -204,6 +207,22 @@ class SurusMotoru extends ChangeNotifier {
     if (depo.oku('grup_id') != null && sunucu.hazir) {
       _zamanlayici =
           Timer.periodic(const Duration(seconds: 5), (_) => _grupTuru());
+    }
+  }
+
+  /// Sürüş sırasında gruba katılma ya da gruptan ayrılma da geçerli olsun.
+  void _grupDurumuBak() {
+    if (_kapandi) return;
+    if (depo.oku('grup_id') != null) {
+      if (_zamanlayici == null && !duraklatildi) _grupZamanlayiciKur();
+    } else if (_zamanlayici != null || uyeler.isNotEmpty) {
+      _zamanlayici?.cancel();
+      _zamanlayici = null;
+      uyeler = [];
+      _kopmaBasi.clear();
+      _kopmaSoylendi.clear();
+      surum++;
+      notifyListeners();
     }
   }
 
@@ -483,7 +502,11 @@ class SurusMotoru extends ChangeNotifier {
       ses.soyle(
           geri ? 'Rota yenilendi. Uygun yerde geri dön.' : 'Rota yenilendi.');
     } catch (_) {
-      if (_kapandi || yakin == null) return;
+      if (_kapandi) return;
+      if (yakin == null) {
+        durum = 'Rota yenilenemedi';
+        return;
+      }
       final taraf = _taraf(p, ben, yakin.nokta);
       durum = 'Rotadan çıktın: rota ${mesafeYazisi(yakin.uzaklik)} $taraf';
       if (DateTime.now().difference(_sonUyari).inSeconds >= 30) {
@@ -564,6 +587,7 @@ class SurusMotoru extends ChangeNotifier {
           _sorulanGecit.add(g.id)) {
         soru = g;
         ses.soyle('Yakında bir yaya geçidi kaydı var. Durmuşken onaylayabilirsin.');
+        break;
       }
     }
   }

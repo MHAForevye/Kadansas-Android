@@ -14,6 +14,7 @@ import '../routing/paylas.dart';
 import '../routing/model.dart';
 import 'analiz.dart';
 import 'analiz_paneli.dart';
+import 'rapor.dart';
 
 class SurusDetay extends StatefulWidget {
   const SurusDetay({super.key, required this.id});
@@ -156,6 +157,13 @@ class _SurusDetayState extends State<SurusDetay> {
             const SizedBox(height: 6),
             Text('${mesafeYazisi(mesafeM)} · ${sureYazisi(sureS)}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
             const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: () => Navigator.push(context,
+                  MaterialPageRoute(builder: (_) => RaporEkrani(id: widget.id))),
+              icon: const Icon(Icons.speed),
+              label: const Text('Sürüş raporu ve karşılaştırma'),
+            ),
+            const SizedBox(height: 8),
             FilledButton.icon(
               onPressed: _paylasiyor ? null : _gpxPaylas,
               icon: const Icon(Icons.file_download_outlined),

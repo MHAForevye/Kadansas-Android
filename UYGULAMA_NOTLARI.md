@@ -38,3 +38,9 @@
 - Yazarken Photon önerileri gelir (3 harften sonra).
 - Canlı ve sürüş sonrası analiz: hız, hareket/duruş, yükseklik, eğim, tırmanışlar. Eski sürüşlerde ölçüm olmadığı için analiz görünmez.
 - Gerçek cihazda denenmeli: analiz eşikleri (`lib/ride/analiz.dart` başındaki sabitler), tema değişimi ve ses uyarısı.
+
+## Harita işaretleri
+- Mola yeri: mavi fincan, turuncu duman. Yaya geçidi: sarı levha, iple yürütülen bisiklet. Ara durak: sarı yarış bayrağı. Hedef kırmızı nokta olarak kaldı.
+- Geçit levhasının köşe noktası: mavi doğrulanmış/onaylı, kırmızı aday, gri askıda. Köşesinde nokta olmayan levha, rotanın yaya geçidinden geçtiği yerdir.
+- Resimler `assets/icons/` içinde (svg + png); boyutları `lib/map/harita.dart` içindeki `_isaretler` tablosunda.
+- Gerçek cihazda denenmeli: işaret boyutları, dokunma ve gece teması.

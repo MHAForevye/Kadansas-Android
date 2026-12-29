@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:maplibre_gl/maplibre_gl.dart';
 
 import '../core/tema.dart';
@@ -190,5 +191,44 @@ Future<void> daireCiz(MapLibreMapController c, LatLng p, String renk,
           circleColor: renk,
           circleStrokeWidth: 2,
           circleStrokeColor: '#FFFFFF'),
+      veri);
+}
+
+/// Resimli harita işaretleri (assets/icons/<ad>.png): ekrandaki yüksekliği (dp),
+/// resmin kenarı (piksel) ve üst üste gelince çizim sırası.
+const _isaretler = {
+  'mola': (boy: 34.0, kenar: 128, sira: 1),
+  'gecit': (boy: 40.0, kenar: 160, sira: 1),
+  'gecit_teyitli': (boy: 40.0, kenar: 160, sira: 2),
+  'gecit_aday': (boy: 40.0, kenar: 160, sira: 2),
+  'gecit_askida': (boy: 40.0, kenar: 160, sira: 2),
+  'durak': (boy: 40.0, kenar: 128, sira: 3),
+};
+
+/// Stil yüklendikten sonra, ilk işaretten önce bir kez çağrılır.
+Future<void> isaretleriHazirla(MapLibreMapController c) async {
+  for (final ad in _isaretler.keys) {
+    final data = await rootBundle.load('assets/icons/$ad.png');
+    await c.addImage('kadansas-$ad',
+        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+  }
+  // Yakın işaretler birbirini gizlemesin.
+  await c.setSymbolIconAllowOverlap(true);
+  await c.setSymbolIconIgnorePlacement(true);
+}
+
+/// İşaret, iğne gibi noktanın üstüne oturur; noktadaki konum simgesi görünür.
+Future<Symbol> isaretKoy(MapLibreMapController c, LatLng p, String ad,
+    {Map<String, dynamic>? veri}) {
+  final i = _isaretler[ad]!;
+  final yogunluk =
+      WidgetsBinding.instance.platformDispatcher.views.first.devicePixelRatio;
+  return c.addSymbol(
+      SymbolOptions(
+          geometry: p,
+          iconImage: 'kadansas-$ad',
+          iconSize: i.boy * yogunluk / i.kenar,
+          iconAnchor: 'bottom',
+          zIndex: i.sira),
       veri);
 }

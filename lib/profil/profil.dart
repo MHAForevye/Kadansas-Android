@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
+import '../core/yerel.dart';
+import '../ride/surus_ekrani.dart';
 import '../core/depo.dart';
 import '../core/kadansas_ui.dart';
 import '../core/tema.dart';
@@ -138,6 +140,7 @@ class _ProfilSekmesiState extends State<ProfilSekmesi> {
     try {
       await sunucu.epostaIleGiris(email, parola);
       final indirilen = await sunucu.surusYedekleriniEsitle();
+      if (mounted) setState(() => _epostaOnayBekliyor = false);
       if (mounted) setState(() => _yedekDurum =
           'Hesaba giriş yapıldı. $indirilen sürüş buluttan geri yüklendi; bu telefondaki kayıtlar da yedeklendi.');
       _parola.clear();
@@ -161,7 +164,42 @@ class _ProfilSekmesiState extends State<ProfilSekmesi> {
     }
   }
 
+  Future<void> _widgetEkle() => showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        builder: (c) => SafeArea(
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              for (final (i, ad) in const [
+                'Hızlı sürüş', 'Canlı sürüş', 'İstatistik', 'Haftalık hedef'
+              ].indexed)
+                ListTile(
+                  leading: const Icon(Icons.add_to_home_screen),
+                  title: Text(ad),
+                  onTap: () async {
+                    final sonuc = await yerel('widget$i');
+                    if (c.mounted) Navigator.pop(c);
+                    if (sonuc != '1' && mounted) {
+                      bildir(context, 'Telefonun otomatik eklemeye izin vermiyor.');
+                    }
+                  },
+                ),
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Text(
+                    'Bir şey olmazsa: ana ekranda boş yere uzun bas → Widget’lar → Kadansas. '
+                    'Xiaomi/Redmi’de uygulama izinlerinden “Ana ekran kısayolları”nı aç.'),
+              ),
+            ]),
+          ),
+        ),
+      );
+
   Future<void> _hesabiSil() async {
+    if (aktifSurus.value != null) {
+      bildir(context, 'Önce devam eden sürüşü bitir.');
+      return;
+    }
     // Sunucuda hesap hiç açılmadıysa (ya da sunucu yoksa) yalnızca telefon silinir.
     final sunucuda = sunucu.hazir && depo.oku('yenileme') != null;
     final evet = await onayla(
@@ -249,6 +287,15 @@ class _ProfilSekmesiState extends State<ProfilSekmesi> {
               subtitle: const Text('Kendi bisikletini veya hayalindeki tasarımı oluştur.'),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => _sayfa(const GarajEkrani()),
+            ),
+          ),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.widgets_outlined, size: 32, color: maviKoyu),
+              title: const Text('Ana ekran widget’ları', style: TextStyle(fontWeight: FontWeight.w800)),
+              subtitle: const Text('Sürüş, istatistik ve hedefi ana ekrana ekle.'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: _widgetEkle,
             ),
           ),
           TextField(

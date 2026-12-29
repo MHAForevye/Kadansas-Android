@@ -35,6 +35,7 @@ class Ses {
       await (_kurulum ??= _kur());
       await _tts.speak(yazi, focus: true);
     } catch (_) {
+      _kurulum = null; // sonraki anonsta yeniden kurulsun
       // Ses motoru yoksa sürüş yine de sürsün.
     }
   }

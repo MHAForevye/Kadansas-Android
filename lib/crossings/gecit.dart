@@ -27,11 +27,11 @@ class SunucuGecit {
         _ => 'Aday geçit, henüz doğrulanmadı',
       };
 
-  String get renk => switch (durum) {
-        'dogrulanmis' => yesilHex,
-        'onayli' => maviHex,
-        'askida' => griHex,
-        _ => amberHex,
+  /// Haritadaki levha; köşesindeki nokta geçidin durumunu gösterir.
+  String get resim => switch (durum) {
+        'dogrulanmis' || 'onayli' => 'gecit_teyitli',
+        'askida' => 'gecit_askida',
+        _ => 'gecit_aday',
       };
 }
 
@@ -64,13 +64,14 @@ void _durmusMu(Position p) {
 }
 
 /// Bulunduğun yerdeki geçidi bildirir.
-Future<void> gecitBildir(BuildContext context, Position p) async {
+/// Gönderildiyse true, vazgeçildiyse false.
+Future<bool> gecitBildir(BuildContext context, Position p) async {
   _durmusMu(p);
   final yer = LatLng(p.latitude, p.longitude);
   if (evde(yer)) {
     final devam = await onayla(context, 'Ev bölgendesin',
         'Bu geçidi bildirirsen sunucu bu konumu görür. Yine de bildirilsin mi?');
-    if (!devam) return;
+    if (!devam) return false;
   }
   await sunucu.rpc('gecit_bildir', {
     'p_lat': p.latitude,
@@ -78,6 +79,7 @@ Future<void> gecitBildir(BuildContext context, Position p) async {
     'p_cihaz': depo.cihaz,
     'p_sahte': p.isMocked,
   });
+  return true;
 }
 
 Future<void> gecitOyla(SunucuGecit g, bool evet, Position p) async {
