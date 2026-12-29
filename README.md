@@ -1,4 +1,4 @@
-# Kadansas android uygulaması
+# Kadansas android uygulaması vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
 
 Kadansas, bisiklet sürüşü için GPS takibi, rota oluşturma, sesli yönlendirme, çevrimdışı harita, sürüş albümü ve isteğe bağlı grup sürüşü özellikleri sunan Flutter uygulamasıdır.
 
