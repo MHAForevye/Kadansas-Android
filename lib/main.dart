@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:maplibre_gl/maplibre_gl.dart' show MapLibreMap;
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'album/akis.dart';
 import 'album/album.dart';
@@ -23,6 +24,23 @@ void main() async {
   // TextureView kullanılır (flutter-maplibre-gl #1228). İlk haritadan önce ayarlanmalı.
   MapLibreMap.useHybridComposition = true;
   await depo.yukle();
+  final supabaseUrl = const String.fromEnvironment('SUPABASE_URL');
+  final supabaseKey = const String.fromEnvironment('SUPABASE_ANON_KEY');
+  if (supabaseUrl.isNotEmpty && supabaseKey.isNotEmpty) {
+    try {
+      await Supabase.initialize(url: supabaseUrl, publishableKey: supabaseKey);
+      Supabase.instance.client.auth.onAuthStateChange.listen((data) async {
+        final session = data.session;
+        if (session == null) return;
+        try { await sunucu.disOturumuKaydet(session); } catch (_) {
+          // UID uyuşmazlığında mevcut REST hesabı değiştirilmez.
+        }
+      });
+      try { await sunucu.googleOturumunuEsitle(); } catch (_) {}
+    } catch (_) {
+      // Supabase SDK başlatılamazsa mevcut yerel uygulama açılmaya devam eder.
+    }
+  }
   bekleyenKonumSil(); // beklemeden
   runApp(const Uygulama());
 }

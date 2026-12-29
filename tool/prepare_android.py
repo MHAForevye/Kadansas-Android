@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 import shutil
 import sys
+import os
 
 ROOT = Path(__file__).resolve().parents[1]
 RESOURCES = ROOT / 'android_res'
@@ -115,6 +116,27 @@ def main() -> None:
                   '<action android:name="android.intent.action.BOOT_COMPLETED"/>'
                   '<action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter></receiver>\n')
         text = text.replace('</application>', parts + '</application>', 1)
+
+    # Supabase OAuth deep-link callback; follows the package name selected by CI.
+    callback_scheme = os.environ.get('PACKAGE_NAME', 'io.github.kadansas.app').strip()
+    if not callback_scheme or not re.fullmatch(r'[A-Za-z0-9_.]+', callback_scheme):
+        fail('PACKAGE_NAME geçerli bir Android paket adı değil.')
+    if f'android:scheme="{callback_scheme}"' not in text:
+        activity_tag = re.search(r'<activity\\b[^>]*>', text, flags=re.S)
+        if not activity_tag:
+            fail('Deep link eklemek için <activity> etiketi bulunamadı.')
+        close = text.find('</activity>', activity_tag.end())
+        if close < 0:
+            fail('MainActivity kapanış etiketi bulunamadı.')
+        callback = (
+            '<intent-filter android:label="Kadansas OAuth callback">'
+            '<action android:name="android.intent.action.VIEW"/>'
+            '<category android:name="android.intent.category.DEFAULT"/>'
+            '<category android:name="android.intent.category.BROWSABLE"/>'
+            f'<data android:scheme="{callback_scheme}" android:host="login-callback"/>'
+            '</intent-filter>'
+        )
+        text = text[:close] + callback + text[close:]
 
     MANIFEST.write_text(text, encoding='utf-8')
 

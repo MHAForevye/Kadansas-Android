@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../core/depo.dart';
 import '../core/tema.dart';
@@ -17,6 +18,10 @@ class OturumHatasi extends Hata {
 class Sunucu {
   static const url = String.fromEnvironment('SUPABASE_URL');
   static const anahtar = String.fromEnvironment('SUPABASE_ANON_KEY');
+  static const oauthYonlendirme = String.fromEnvironment(
+    'OAUTH_REDIRECT_URL',
+    defaultValue: 'io.github.kadansas.app://login-callback',
+  );
 
   bool get hazir => url.isNotEmpty && anahtar.isNotEmpty;
 
@@ -26,6 +31,50 @@ class Sunucu {
 
   String? get kimlik => depo.oku('kimlik');
   String? get hesapEpostasi => depo.oku('hesap_eposta');
+
+  /// Mevcut REST oturumunu Supabase Auth'a aktarır ve Google kimliğini
+  /// aynı UID'ye bağlar. Yeni kullanıcı oluşturmaz.
+  Future<void> googleKimligiBagla() async {
+    if (!hazir) throw const Hata('Google girişi için Supabase ayarlanmalı.');
+    await oturum();
+    final refresh = depo.oku('yenileme');
+    if (refresh == null || refresh.isEmpty) {
+      throw const Hata('Mevcut Kadansas oturumu bulunamadı.');
+    }
+    final auth = Supabase.instance.client.auth;
+    final sonuc = await auth.setSession(refresh);
+    if (sonuc.user == null || sonuc.user!.id != kimlik) {
+      await auth.signOut();
+      throw const Hata('Mevcut Kadansas hesabı doğrulanamadı; işlem durduruldu.');
+    }
+    await auth.linkIdentity(
+      OAuthProvider.google,
+      redirectTo: oauthYonlendirme,
+    );
+  }
+
+  /// OAuth callback'inden gelen oturumu mevcut REST veri katmanına aktarır.
+  Future<void> disOturumuKaydet(Session session) async {
+    final oncekiKimlik = kimlik;
+    if (oncekiKimlik != null && oncekiKimlik != session.user.id) {
+      throw const Hata('Google hesabı farklı bir kullanıcıya bağlı. UID korunamadığı için işlem reddedildi.');
+    }
+    _erisim = session.accessToken;
+    _bitis = session.expiresAt ??
+        (DateTime.now().millisecondsSinceEpoch ~/ 1000 + 3600);
+    await depo.yaz('yenileme', session.refreshToken);
+    await depo.yaz('kimlik', session.user.id);
+    final email = session.user.email;
+    if (email != null && email.isNotEmpty) {
+      await depo.yaz('hesap_eposta', email.toLowerCase());
+      await depo.yaz('hesap_eposta_bekliyor', null);
+    }
+  }
+
+  Future<void> googleOturumunuEsitle() async {
+    final session = Supabase.instance.client.auth.currentSession;
+    if (session != null) await disOturumuKaydet(session);
+  }
 
   /// Hesap silindikten sonra silinmiş JWT'nin uygulama belleğinde
   /// kullanılmasını engeller.

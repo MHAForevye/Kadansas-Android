@@ -69,6 +69,19 @@ class _ProfilSekmesiState extends State<ProfilSekmesi> {
     }
   }
 
+  Future<void> _googleHesabinaBagla() async {
+    setState(() => _bulutMesgul = true);
+    try {
+      await sunucu.googleKimligiBagla();
+      if (mounted) setState(() => _yedekDurum =
+          'Google doğrulaması açıldı. Tamamlandığında mevcut Kadansas hesabın korunur.');
+    } catch (e) {
+      if (mounted) setState(() => _yedekDurum = hataYazisi(e));
+    } finally {
+      if (mounted) setState(() => _bulutMesgul = false);
+    }
+  }
+
   Future<void> _hesabiKaliciYap() async {
     final email = _eposta.text.trim();
     final parola = _parola.text;
@@ -322,6 +335,18 @@ class _ProfilSekmesiState extends State<ProfilSekmesi> {
                       ? "E-posta onayı bekleniyor: ${depo.oku('hesap_eposta_bekliyor') ?? _eposta.text}. Onaylandıktan sonra şifre belirle."
                       : 'Mevcut anonim hesabını e-posta ile koru. Yeni telefonda aynı e-posta ve şifreyle giriş yaparak sürüşlerini geri alabilirsin.'),
               const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: _bulutMesgul || !sunucu.hazir ? null : _googleHesabinaBagla,
+                icon: const Icon(Icons.account_circle_outlined),
+                label: const Text('Google hesabımı bağla'),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Google hesabı mevcut Kadansas oturumuna bağlanır; yeni hesap açılmaz. '
+                'Supabase panelinde Manual Linking etkin olmalıdır.',
+                style: TextStyle(fontSize: 12),
+              ),
+              const SizedBox(height: 12),
               TextField(controller: _eposta, keyboardType: TextInputType.emailAddress,
                 autofillHints: const [AutofillHints.email], decoration: const InputDecoration(labelText: 'E-posta')),
               TextField(controller: _parola, obscureText: true,
@@ -350,7 +375,7 @@ class _ProfilSekmesiState extends State<ProfilSekmesi> {
               if (sunucu.hesapEpostasi == null) const Text(
                 'Sürüşler şu anda yalnızca bu telefonda saklanır. E-posta hesabı oluşturup yedeklemeyi açmadan uygulamayı silersen veya telefon değiştirirsen bu kayıtları geri alamazsın.',
                 style: TextStyle(fontSize: 12, color: gri)),
-              const Text('Not: Bu, Android için e-posta/şifre hesabıdır. Web hesabıyla otomatik olarak birleşmez.',
+              const Text('Google kimliği aynı Android hesabına bağlanabilir. Başka bir Supabase UID’sine bağlı Google hesabı otomatik birleştirilmez.',
                 style: TextStyle(fontSize: 12, color: gri)),
             ],
           ))),

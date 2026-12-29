@@ -31,6 +31,28 @@ Kalıcı release imzası için önce `keytool -genkeypair -v -keystore kadansas-
 
 Web ve Android aynı Supabase projesini kullanacaksa yeni/boş projede [`supabase/ortak-proje-kurulumu.sql`](supabase/ortak-proje-kurulumu.sql) dosyasını bir kez çalıştır. Yalnız Android kurulumu yapıyorsan [`supabase/sema.sql`](supabase/sema.sql), ardından [`supabase/security-hardening.sql`](supabase/security-hardening.sql) dosyalarını çalıştır. Authentication bölümünde **Anonymous sign-ins** seçeneğini etkinleştir. Önemli: Android ilk açılışta anonim oturum açar. Profil bölümünde **Bu hesabı e-posta ile koru** seçeneğiyle mevcut anonim hesabını e-posta/şifre kimliğine bağlayabilirsin; böylece aynı kullanıcı kimliği ve sürüş yedekleri korunur. Yeni telefonda **Mevcut hesabıma giriş yap** ile aynı e-posta/şifreyi kullanınca bulut sürüşleri yerel geçmişe indirilir. E-posta doğrulaması açıksa Supabase'in gönderdiği onay bağlantısına tıklamalısın. Android ve web hesapları otomatik olarak birleşmez; web ile ortak kimlik/OAuth bağlantısı bu pakette hâlâ kapsam dışıdır. Kalıcı bulut sürüş yedeği için `ride_backups` tablosunu kuran ortak SQL veya `security-hardening.sql` migration'ı uygulanmalıdır. Mevcut Android veritabanına yalnızca bu özelliği eklemek için [`supabase/ride-backup-migration.sql`](supabase/ride-backup-migration.sql) dosyasını çalıştır. Bu tablo anon oturumlara kapalıdır; sürüş yedekleri yalnızca e-posta/şifre ile kalıcılaştırılmış hesapta etkinleşir. E-posta/şifre hesabına bağlamadan sürüşler buluta yedeklenmez; yalnızca telefonda kalır. Uygulamayı silmeden veya telefon değiştirmeden önce Profil bölümünden kalıcı hesabı oluşturup yedeklemenin tamamlandığını görmelisin. APK iş akışı, release derlemesinden önce `flutter test` çalıştırır; testlerden biri başarısız olursa APK üretilmez. Güvenlik migration'ı 8 karakterli grup kodu, grup sahibi onayı, profil görünürlüğü ve 7 günlük hesap yaşı denetimi ekler. Bir geçidi panelden onaylamak için Supabase SQL Editor'de yönetici olarak `UPDATE public.crossings SET admin_onayli = true WHERE id = '<gecit-uuid>';` çalıştır. Güncel güvenlik SQL'i, değişiklikten sonra geçit durumunu ve sürücü sayacını otomatik hesaplar.
 
+## Google hesabını mevcut Android hesabına bağlama
+
+Profil → Sürüş yedeği ve hesap → **Google hesabımı bağla** akışı, mevcut REST
+oturumunu Supabase Flutter Auth'a aktarır ve `linkIdentity(Google)` ile aynı
+kullanıcıya Google kimliği ekler. UID uyuşmazlığında oturum kabul edilmez.
+
+OAuth callback: `[ANDROID_PACKAGE_NAME]://login-callback` (değişken boşsa `io.github.kadansas.app://login-callback`). APK iş akışı aynı paket adını Manifest ve Dart yapılandırmasına aktarır.
+
+Mevcut Supabase projesinde:
+1. Authentication → Providers → Google etkin olmalı. Web'de kullanılan OAuth
+   Client ID ve Client Secret Supabase panelinde kalır.
+2. Authentication → URL Configuration → Redirect URLs listesine
+   `io.github.kadansas.app://login-callback` ekle.
+3. Authentication güvenlik ayarlarında **Manual Linking** özelliğini etkinleştir.
+4. Google sağlayıcısının mevcut Supabase Callback URL'sini değiştirme.
+
+Google kimliği başka bir Supabase kullanıcısına zaten bağlıysa Supabase bağlantıyı
+reddeder. Bu yama iki UID'nin verisini otomatik birleştirmez ve kayıt silmez;
+bu durum ayrıca kontrollü veri taşıma gerektirir.
+
+Paket adını `ANDROID_PACKAGE_NAME` ile değiştirdiysen APK iş akışı callback şemasını otomatik aynı değere ayarlar; Supabase Redirect URLs listesine de o şemayı ekle.
+
 ## Bisiklet garajı
 
 Profil → **Bisiklet garajım** yolundan kendi bisikletini, hayalindeki modeli veya bir konsepti oluşturabilirsin. Bisiklet tipi, kadro ve ayrı parça renkleri, gidon, sele, tekerlek ölçüsü, jant türü, maşa, fren, aktarma, pedal ve aksesuar seçimleri cihazda yerel olarak saklanır. Ana bisikletin rengi, ana haritadaki konum işaretinin bisiklet rengini belirler. Konum işareti hareket yönüne göre dönen bisiklet siluetidir.
