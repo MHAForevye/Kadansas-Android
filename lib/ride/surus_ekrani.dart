@@ -175,8 +175,9 @@ class _SurusEkraniState extends State<SurusEkrani> {
       if (r != null) {
         await rotaCiz(c, r.cizgi, kalinlik: 8);
         for (final n in r.istasyonlar) {
-          if (n.tur == 'mola') {
-            _semboller.add(await isaretKoy(c, n.yer, 'mola'));
+          final ikon = noktaIsareti(c, n.tur);
+          if (ikon != null) {
+            _semboller.add(await isaretKoy(c, n.yer, ikon));
           } else {
             await daireCiz(c, n.yer, maviHex);
           }

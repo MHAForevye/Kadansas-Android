@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/services.dart' show rootBundle;
 
@@ -52,6 +53,7 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
   bool _bisikletResmiHazir = false, _bisikletGuncelleniyor = false, _bisikletTekrarGuncelle = false;
   double _sonYon = 0;
   String _sonBisikletRengi = '#4D83C5';
+  String _sonBisiklet = '';
   bool _stilHazir = false, _mesgul = false;
   Future<void> _cizim = Future.value();
   LatLng? _ben;
@@ -74,6 +76,7 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
     super.initState();
     _odak.addListener(_odakDegisti);
     _sonBisikletRengi = GarajVeri.haritaRengi;
+    _sonBisiklet = jsonEncode(GarajVeri.anaBisiklet?.toJson());
     depo.addListener(_garajDegisti);
     surusAcik.addListener(_onizlemeyiAyarla);
     _yasam = AppLifecycleListener(onStateChange: _yasamDegisti);
@@ -201,6 +204,13 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
   }
 
   void _garajDegisti() {
+    // Ana bisikletin herhangi bir parçası değişince nokta ikonu yeniden üretilir.
+    final bisiklet = jsonEncode(GarajVeri.anaBisiklet?.toJson());
+    if (bisiklet != _sonBisiklet) {
+      _sonBisiklet = bisiklet;
+      _resimliHarita = null;
+      _ciz();
+    }
     final renk = GarajVeri.haritaRengi;
     if (renk == _sonBisikletRengi) return;
     _sonBisikletRengi = renk;
@@ -309,8 +319,9 @@ class _HaritaEkraniState extends State<HaritaEkrani> {
       }
       for (final n in [..._istasyonlar, ...depo.noktalar]) {
         final veri = {'tur': 'nokta', 'id': n.id};
-        if (n.tur == 'mola') {
-          _semboller.add(await isaretKoy(c, n.yer, 'mola', veri: veri));
+        final ikon = noktaIsareti(c, n.tur);
+        if (ikon != null) {
+          _semboller.add(await isaretKoy(c, n.yer, ikon, veri: veri));
         } else {
           await daireCiz(c, n.yer, _noktaRengi[n.tur] ?? morHex, veri: veri);
         }

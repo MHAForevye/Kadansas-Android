@@ -7,6 +7,8 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:maplibre_gl/maplibre_gl.dart';
 
 import '../core/tema.dart';
+import '../garage/garaj_3d_gorunum.dart' show bisikletIkonu;
+import '../garage/garaj_model.dart';
 
 const haritaStilKoku = 'https://tiles.openfreemap.org/styles';
 
@@ -203,14 +205,41 @@ const _isaretler = {
   'gecit_aday': (boy: 40.0, kenar: 160, sira: 2),
   'gecit_askida': (boy: 40.0, kenar: 160, sira: 2),
   'durak': (boy: 40.0, kenar: 128, sira: 3),
+  'su_musluk': (boy: 34.0, kenar: 192, sira: 1),
+  'tamir_yapistirici': (boy: 34.0, kenar: 192, sira: 1),
+  // Asset değil: garajdaki ana bisikletten üretilir.
+  'kullanici': (boy: 32.0, kenar: 128, sira: 1),
 };
+
+/// Bisiklet resmi yüklenebilen haritalar.
+final _bisikletli = Expando<bool>();
+
+/// Kayıtlı noktanın resimli işareti; null ise daire çizilir.
+String? noktaIsareti(MapLibreMapController c, String tur) => switch (tur) {
+      'mola' => 'mola',
+      'su' => 'su_musluk',
+      'tamir' => 'tamir_yapistirici',
+      'kullanici' when _bisikletli[c] == true => 'kullanici',
+      _ => null, // garaj boşsa "Kendi noktam" daire kalır
+    };
 
 /// Stil yüklendikten sonra, ilk işaretten önce bir kez çağrılır.
 Future<void> isaretleriHazirla(MapLibreMapController c) async {
   for (final ad in _isaretler.keys) {
+    if (ad == 'kullanici') continue;
     final data = await rootBundle.load('assets/icons/$ad.png');
     await c.addImage('kadansas-$ad',
         data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+  }
+  _bisikletli[c] = false;
+  final bisiklet = GarajVeri.anaBisiklet;
+  if (bisiklet != null) {
+    try {
+      await c.addImage('kadansas-kullanici', await bisikletIkonu(bisiklet));
+      _bisikletli[c] = true;
+    } catch (_) {
+      // Resim üretilemezse daire çizilir.
+    }
   }
   // Yakın işaretler birbirini gizlemesin.
   await c.setSymbolIconAllowOverlap(true);

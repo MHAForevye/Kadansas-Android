@@ -29,6 +29,29 @@ Future<Model3d> _modeliYukle() => _bellek ??= () async {
       }
     }();
 
+/// Garajdaki bisikletin 3B modelini yandan, saydam zeminli PNG olarak çizer
+/// (192×128 piksel); haritada "Kendi noktam" işareti olur.
+Future<Uint8List> bisikletIkonu(GarajBisikleti b) async {
+  Model3d? glb;
+  if (garaj3dGlbUygun(b)) {
+    try {
+      glb = await _modeliYukle();
+    } catch (_) {
+      // GLB açılamazsa kodla üretilen model kullanılır.
+    }
+  }
+  const boyut = Size(192, 128);
+  final kayit = ui.PictureRecorder();
+  _Ressam(Sahne3d(glb ?? garaj3dUret(b), b), 0, 0, 1, Offset.zero)
+      .paint(Canvas(kayit), boyut);
+  final cizim = kayit.endRecording();
+  final resim = await cizim.toImage(boyut.width.toInt(), boyut.height.toInt());
+  final veri = await resim.toByteData(format: ui.ImageByteFormat.png);
+  resim.dispose();
+  cizim.dispose();
+  return veri!.buffer.asUint8List();
+}
+
 /// Döndürülebilir, yakınlaştırılabilir 3B bisiklet önizlemesi.
 /// [sabit] true ise liste küçük resmi olarak hareketsiz çizilir.
 class Garaj3dGorunum extends StatefulWidget {
