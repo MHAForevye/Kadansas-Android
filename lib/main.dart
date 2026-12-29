@@ -29,6 +29,7 @@ void main() async {
   if (supabaseUrl.isNotEmpty && supabaseKey.isNotEmpty) {
     try {
       await Supabase.initialize(url: supabaseUrl, publishableKey: supabaseKey);
+      sunucu.authSdkDurumunuKaydet(hazir: true);
       Supabase.instance.client.auth.onAuthStateChange.listen((data) async {
         final session = data.session;
         if (session == null) return;
@@ -37,8 +38,9 @@ void main() async {
         }
       });
       try { await sunucu.googleOturumunuEsitle(); } catch (_) {}
-    } catch (_) {
-      // Supabase SDK başlatılamazsa mevcut yerel uygulama açılmaya devam eder.
+    } catch (e) {
+      sunucu.authSdkDurumunuKaydet(hazir: false, hata: e);
+      // Supabase SDK başlatılamazsa yerel uygulama açılır; Profil hatayı gösterir.
     }
   }
   bekleyenKonumSil(); // beklemeden

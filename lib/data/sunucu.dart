@@ -25,6 +25,16 @@ class Sunucu {
 
   bool get hazir => url.isNotEmpty && anahtar.isNotEmpty;
 
+  bool _authSdkHazir = false;
+  String? _authSdkHatasi;
+  bool get googleAuthHazir => hazir && _authSdkHazir;
+  String? get googleAuthHatasi => _authSdkHatasi;
+
+  void authSdkDurumunuKaydet({required bool hazir, Object? hata}) {
+    _authSdkHazir = hazir;
+    _authSdkHatasi = hata?.toString();
+  }
+
   String? _erisim;
   int _bitis = 0;
   Future<void>? _acilis;
@@ -35,7 +45,11 @@ class Sunucu {
   /// Mevcut REST oturumunu Supabase Auth'a aktarır ve Google kimliğini
   /// aynı UID'ye bağlar. Yeni kullanıcı oluşturmaz.
   Future<void> googleKimligiBagla() async {
-    if (!hazir) throw const Hata('Google girişi için Supabase ayarlanmalı.');
+    if (!hazir) throw const Hata('Google bağlantısı bu APK içinde yapılandırılmamış.');
+    if (!_authSdkHazir) {
+      throw Hata('Google bağlantı bileşeni başlatılamadı. '
+          '${_authSdkHatasi ?? 'Supabase Flutter oturumu hazır değil.'}');
+    }
     await oturum();
     final refresh = depo.oku('yenileme');
     if (refresh == null || refresh.isEmpty) {

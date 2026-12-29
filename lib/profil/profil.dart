@@ -270,6 +270,25 @@ class _ProfilSekmesiState extends State<ProfilSekmesi> {
   void _sayfa(Widget w) =>
       Navigator.push(context, MaterialPageRoute(builder: (_) => w));
 
+  /// Sunucu ayarları eksikse butonu gri ve tepkisiz bırakmak yerine,
+  /// kullanıcıya bu APK'nın yapılandırmasız üretildiğini açıkça bildir.
+  VoidCallback? _sunucuButonu(
+    Future<void> Function() islem, {
+    bool ekDevreDisi = false,
+  }) {
+    if (_bulutMesgul || ekDevreDisi) return null;
+    return () {
+      if (!sunucu.hazir) {
+        setState(() => _yedekDurum =
+            'Bu APK Supabase bağlantı bilgileri olmadan derlenmiş. GitHub Actions '
+            'içinde SUPABASE_URL ve SUPABASE_ANON_KEY değerlerini Variables '
+            'veya Secrets bölümüne ekleyip yeni APK üret.');
+        return;
+      }
+      islem();
+    };
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: depo,
@@ -336,7 +355,7 @@ class _ProfilSekmesiState extends State<ProfilSekmesi> {
                       : 'Mevcut anonim hesabını e-posta ile koru. Yeni telefonda aynı e-posta ve şifreyle giriş yaparak sürüşlerini geri alabilirsin.'),
               const SizedBox(height: 10),
               OutlinedButton.icon(
-                onPressed: _bulutMesgul || !sunucu.hazir ? null : _googleHesabinaBagla,
+                onPressed: _sunucuButonu(_googleHesabinaBagla),
                 icon: const Icon(Icons.account_circle_outlined),
                 label: const Text('Google hesabımı bağla'),
               ),
@@ -346,6 +365,23 @@ class _ProfilSekmesiState extends State<ProfilSekmesi> {
                 'Supabase panelinde Manual Linking etkin olmalıdır.',
                 style: TextStyle(fontSize: 12),
               ),
+              const SizedBox(height: 6),
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Icon(
+                  sunucu.hazir ? Icons.cloud_done_outlined : Icons.cloud_off_outlined,
+                  size: 17,
+                  color: sunucu.hazir ? Colors.green.shade700 : Colors.red.shade700,
+                ),
+                const SizedBox(width: 6),
+                Expanded(child: Text(
+                  !sunucu.hazir
+                      ? 'Bu APK içinde Supabase yapılandırması bulunamadı. Aşağıdaki butonlara basınca eksik ayar bilgisi gösterilir.'
+                      : !sunucu.googleAuthHazir
+                          ? 'Supabase adresi ve anahtarı var; ancak Google bağlantı bileşeni başlatılamadı. Google butonuna basınca hata ayrıntısı gösterilir.'
+                          : 'Supabase yapılandırması ve Google bağlantı bileşeni bu APK içinde hazır.',
+                  style: const TextStyle(fontSize: 12),
+                )),
+              ]),
               const SizedBox(height: 12),
               TextField(controller: _eposta, keyboardType: TextInputType.emailAddress,
                 autofillHints: const [AutofillHints.email], decoration: const InputDecoration(labelText: 'E-posta')),
@@ -354,19 +390,22 @@ class _ProfilSekmesiState extends State<ProfilSekmesi> {
               const SizedBox(height: 10),
               if (_bulutMesgul) const LinearProgressIndicator(),
               FilledButton.tonalIcon(
-                onPressed: _bulutMesgul || !sunucu.hazir || _epostaOnayBekliyor || sunucu.hesapEpostasi != null ? null : _hesabiKaliciYap,
+                onPressed: _sunucuButonu(
+                  _hesabiKaliciYap,
+                  ekDevreDisi: _epostaOnayBekliyor || sunucu.hesapEpostasi != null,
+                ),
                 icon: const Icon(Icons.verified_user_outlined),
                 label: const Text('Bu cihazdaki hesabı e-posta ile koru')),
               if (_epostaOnayBekliyor) FilledButton.icon(
-                onPressed: _bulutMesgul || !sunucu.hazir ? null : _onaySonrasiSifreKaydet,
+                onPressed: _sunucuButonu(_onaySonrasiSifreKaydet),
                 icon: const Icon(Icons.lock_outline),
                 label: const Text('Onayladım, şifreyi kaydet')),
               OutlinedButton.icon(
-                onPressed: _bulutMesgul || !sunucu.hazir ? null : _hesabaGiris,
+                onPressed: _sunucuButonu(_hesabaGiris),
                 icon: const Icon(Icons.login),
                 label: const Text('Mevcut hesabıma giriş yap')),
               TextButton.icon(
-                onPressed: _bulutMesgul || !sunucu.hazir ? null : _yedekleriEsitle,
+                onPressed: _sunucuButonu(_yedekleriEsitle),
                 icon: const Icon(Icons.cloud_sync_outlined),
                 label: const Text('Sürüşleri şimdi yedekle / geri yükle')),
               if (_yedekDurum != null) Padding(
