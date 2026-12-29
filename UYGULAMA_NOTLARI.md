@@ -22,8 +22,8 @@
 - Profil içine yerel Bisiklet Garajı eklendi; kullanıcı kendi bisikletini, hayalindeki modeli veya konsepti kaydedebilir.
 - Fotoğraf akışı açıkça DEMO olarak etiketlidir; otomatik tanıma veya birebir 3B kopya vaat etmez. Fotoğraf sunucuya gönderilmez ve garaj kaydında tutulmaz.
 - Parça seçenekleri ve renkler yerel tasarım kaydında tutulur.
-- Yarış yol bisikleti (`road_race`) 3B önizlenir; diğer tipler 2B şema kullanır. 3B, ek paket ya da native eklenti olmadan `lib/garage/garaj_3d_sahne.dart` içinde Dart ile çizilir (`interactive_3d` kullanılmadı).
-- 3B modeli olmayan gidon/sele/jant/maşa/fren/pedal/aktarma seçiminde standart parça saydam gösterilir ve ekranda yazılır. Aksesuarlardan yalnız suluk kafesi 3B'de görünür.
+- Bütün tipler 3B önizlenir. Uygun yol bisikletinde GLB, diğerlerinde `lib/garage/garaj_3d_uretim.dart` kullanılır; 2B şema kaldırıldı.
+- GLB’nin karşılamadığı bir seçim yapılırsa model kodla üretilir; aksesuarlar da 3B görünür.
 - Model: `assets/garaj/models/road_race_v2.glb`; kaynak betik `tool/build_road_bike_glb.py` (numpy + trimesh). Parça adları değişirse `garaj3dStil` ve `test/garaj_3d_sahne_test.dart` güncellenmeli.
 - Gerçek cihazda denenmeli: döndürme akıcılığı (özellikle eski telefonlar), yakınlaştırma, küçük ekran düzeni.
 - Ana Harita sekmesindeki GPS oku, seçilen ana bisikletin kadro rengini kullanan ve geçerli hareket yönüne dönen bisiklet siluetiyle değiştirilmiştir.

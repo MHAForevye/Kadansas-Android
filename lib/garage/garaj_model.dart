@@ -3,7 +3,7 @@ import 'dart:convert';
 import '../core/depo.dart';
 
 /// Kullanıcının kendi bisikletini veya hayalindeki tasarımı temsil eder.
-/// Yarış yol bisikleti 3B (GLB) önizlenir; diğer tipler 2B şema kullanır.
+/// Bütün tipler 3B önizlenir.
 class GarajBisikleti {
   const GarajBisikleti({
     required this.id,

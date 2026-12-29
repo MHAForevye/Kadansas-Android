@@ -8,6 +8,7 @@ import 'package:flutter/services.dart' show rootBundle;
 
 import '../core/tema.dart';
 import 'garaj_3d_sahne.dart';
+import 'garaj_3d_uretim.dart';
 import 'garaj_model.dart';
 
 Model3d _coz(Uint8List bayt) => Model3d.glb(bayt);
@@ -29,8 +30,11 @@ Future<Model3d> _modeliYukle() => _bellek ??= () async {
     }();
 
 /// Döndürülebilir, yakınlaştırılabilir 3B bisiklet önizlemesi.
+/// [sabit] true ise liste küçük resmi olarak hareketsiz çizilir.
 class Garaj3dGorunum extends StatefulWidget {
-  const Garaj3dGorunum({super.key, required this.bisiklet});
+  const Garaj3dGorunum({super.key, required this.bisiklet, this.sabit = false});
+
+  final bool sabit;
 
   final GarajBisikleti bisiklet;
 
@@ -55,7 +59,7 @@ class _Garaj3dGorunumState extends State<Garaj3dGorunum> {
   @override
   void initState() {
     super.initState();
-    _yukle();
+    _sahneKur();
   }
 
   Future<void> _yukle() async {
@@ -68,21 +72,36 @@ class _Garaj3dGorunumState extends State<Garaj3dGorunum> {
       });
     } catch (e) {
       debugPrint('Kadansas 3B model açılamadı: $e');
-      if (mounted) setState(() => _hata = true);
+      // GLB açılamazsa kodla üretilen 3B modele düşülür.
+      if (mounted) {
+        setState(() {
+          _hata = true;
+          _sahneKur();
+        });
+      }
     }
   }
 
   void _sahneKur() {
-    final model = _model;
-    if (model == null) return;
-    _sahne = Sahne3d(model, widget.bisiklet);
-    _imza = garaj3dImzasi(widget.bisiklet);
+    final b = widget.bisiklet;
+    _imza = garaj3dImzasi(b);
+    if (garaj3dGlbUygun(b) && !_hata) {
+      final model = _model;
+      if (model == null) {
+        _sahne = null;
+        _yukle();
+      } else {
+        _sahne = Sahne3d(model, b);
+      }
+    } else {
+      _sahne = Sahne3d(garaj3dUret(b), b);
+    }
   }
 
   @override
   void didUpdateWidget(Garaj3dGorunum eski) {
     super.didUpdateWidget(eski);
-    if (_model != null && garaj3dImzasi(widget.bisiklet) != _imza) _sahneKur();
+    if (garaj3dImzasi(widget.bisiklet) != _imza) _sahneKur();
   }
 
   void _sifirla() => setState(() {
@@ -94,20 +113,16 @@ class _Garaj3dGorunumState extends State<Garaj3dGorunum> {
 
   @override
   Widget build(BuildContext context) {
-    if (_hata) {
-      return const Center(
-        child: Padding(
-          padding: EdgeInsets.all(16),
-          child: Text(
-            '3B model açılamadı. Üstteki 2B seçeneğiyle devam edebilirsin.',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: gri),
-          ),
+    final sahne = _sahne;
+    if (sahne == null) return const Center(child: CircularProgressIndicator());
+    if (widget.sabit) {
+      return RepaintBoundary(
+        child: CustomPaint(
+          painter: _Ressam(sahne, _ilkDonme, _ilkEgim, 1, Offset.zero),
+          size: Size.infinite,
         ),
       );
     }
-    final sahne = _sahne;
-    if (sahne == null) return const Center(child: CircularProgressIndicator());
     return Stack(
       children: [
         Positioned.fill(

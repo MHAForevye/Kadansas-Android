@@ -11,9 +11,10 @@ import 'garaj_model.dart';
 
 const garaj3dModelYolu = 'assets/garaj/models/road_race_v2.glb';
 
-/// Şimdilik yalnızca yarış yol bisikletinin 3B modeli var. Başka tipte benzer
-/// bir model gösterilmez; 2B şema kullanılır.
-bool garaj3dVar(String tip) => tip == 'road_race';
+/// Hazır GLB yalnızca tüm seçimleri karşılayan yarış yol bisikletinde kullanılır;
+/// diğer her tasarım `garaj3dUret` ile kodla üretilir.
+bool garaj3dGlbUygun(GarajBisikleti b) =>
+    b.tip == 'road_race' && garaj3dSaydamlar(b).isEmpty && garaj3dGorunmeyenler(b).isEmpty;
 
 const _gidonlar3d = {'drop', 'flat', 'riser'};
 const _seleler3d = {'race', 'comfort', 'spring'};
@@ -53,7 +54,7 @@ String garaj3dImzasi(GarajBisikleti b) => [
       b.kadroRengi, b.ikincilRenk, b.jantRengi, b.yanakRengi,
       b.gidonBandiRengi, b.seleRengi, b.yuzey, b.gidon, b.sele, b.jantTipi,
       b.masaTipi, b.fren, b.pedal, b.aktarma,
-      b.aksesuarlar.contains('bottle'),
+      b.tip, b.teker, b.aksesuarlar.join(','),
     ].join('|');
 
 class Parca3d {
@@ -65,6 +66,7 @@ class Parca3d {
     required this.renk,
     required this.gizliMalzeme,
     required this.metalik,
+    this.stil,
   });
 
   final String ad;
@@ -76,6 +78,9 @@ class Parca3d {
   /// GLB'de alfa=0 ile saklanan alternatif parça.
   final bool gizliMalzeme;
   final double metalik;
+
+  /// Kodla üretilen parçaların hazır görünümü; GLB parçalarında null.
+  final Stil3d? stil;
 }
 
 class Model3d {
@@ -155,6 +160,23 @@ class Model3d {
     return Model3d(parcalar);
   }
 
+  /// Kodla üretilen bir parçayı ekler.
+  static void parcaUret(
+    List<Parca3d> hedef,
+    String ad, {
+    required List<double> nokta,
+    required List<int> indis,
+    required Stil3d stil,
+  }) =>
+      _parcaEkle(hedef,
+          ad: ad,
+          nokta: Float32List.fromList(nokta),
+          indis: indis,
+          renk: stil.renk,
+          gizli: false,
+          metalik: 0,
+          stil: stil);
+
   /// Keskin kenarları koruyan normaller üretir, uzun kenarları böler ve
   /// lastiklerin yanağını ayrı parça yapar (yanak rengi için).
   static void _parcaEkle(
@@ -165,6 +187,7 @@ class Model3d {
     required int renk,
     required bool gizli,
     required double metalik,
+    Stil3d? stil,
   }) {
     final ucgenSayisi = indis.length ~/ 3;
     final yuzNormal = Float64List(ucgenSayisi * 3);
@@ -284,9 +307,10 @@ class Model3d {
           renk: renk,
           gizliMalzeme: gizli,
           metalik: metalik,
+          stil: stil,
         );
 
-    if (!ad.startsWith('Tire_')) {
+    if (stil != null || !ad.startsWith('Tire_')) {
       hedef.add(parca(ad, bolunmus));
       return;
     }
@@ -349,6 +373,7 @@ int _renkKodu(String hex) =>
 
 /// Parça bu tasarımda görünmüyorsa null döner.
 Stil3d? garaj3dStil(Parca3d p, GarajBisikleti b) {
+  if (p.stil != null) return p.stil;
   final ad = p.ad;
   bool bas(String onEk) => ad.startsWith(onEk);
   var saydam = false;

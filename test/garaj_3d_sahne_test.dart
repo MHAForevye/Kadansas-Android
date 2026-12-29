@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kadansas/garage/garaj_3d_sahne.dart';
+import 'package:kadansas/garage/garaj_3d_uretim.dart';
 import 'package:kadansas/garage/garaj_model.dart';
 
 const _yol = GarajBisikleti(
@@ -72,7 +73,8 @@ void main() {
     expect(garaj3dSaydamlar(b), hasLength(1));
     expect(garaj3dGorunmeyenler(b), ['Sepet']);
     expect(garaj3dSaydamlar(_yol), isEmpty);
-    expect(garaj3dVar('city_hybrid'), isFalse);
+    expect(garaj3dGlbUygun(b), isFalse);
+    expect(garaj3dGlbUygun(_yol), isTrue);
   });
 
   test('renk seçimi sahneyi değiştirir', () {
@@ -87,6 +89,15 @@ void main() {
     expect(kare.konumlar.length, greaterThan(6000));
     expect(kare.konumlar.length, kare.renkler.length * 2);
     expect(kare.konumlar.every((v) => v.isFinite), isTrue);
+  });
+
+  test('her bisiklet tipi 3B üretilir', () {
+    for (final t in garajBisikletTipleri) {
+      final b = _yol.copyWith(tip: t.id);
+      final kare = Sahne3d(garaj3dUret(b), b).ciz(donme: 0.42, egim: 0.14, genislik: 360, yukseklik: 280);
+      expect(kare.konumlar, isNotEmpty, reason: t.id);
+      expect(kare.konumlar.every((v) => v.isFinite), isTrue, reason: t.id);
+    }
   });
 
   test('boya yüzeyi kaydedilir, eski kayıtlar parlak açılır', () {

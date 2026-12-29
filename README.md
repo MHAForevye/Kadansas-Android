@@ -35,7 +35,7 @@ Web ve Android aynı Supabase projesini kullanacaksa yeni/boş projede [`supabas
 
 Profil → **Bisiklet garajım** yolundan kendi bisikletini, hayalindeki modeli veya bir konsepti oluşturabilirsin. Bisiklet tipi, kadro ve ayrı parça renkleri, gidon, sele, tekerlek ölçüsü, jant türü, maşa, fren, aktarma, pedal ve aksesuar seçimleri cihazda yerel olarak saklanır. Ana bisikletin rengi, ana haritadaki konum işaretinin bisiklet rengini belirler. Konum işareti hareket yönüne göre dönen bisiklet siluetidir.
 
-Fotoğrafla başlama özelliği **DEMO**'dur: fotoğraf otomatik tanınmaz, sunucuya gönderilmez ve Garaj kaydına eklenmez; yalnızca düzenleyicide geçici referans olarak kullanılır. Kullanıcı aile seçerek en fazla üç örnek başlangıç modeli görür; tüm parçaları kendisi değiştirebilir. Garaj önizlemesi şu an 2B şemadır, gerçek 3B model değildir. Gerçek 3B için ayrıca doğrulanmış GLB varlıkları ve bir 3B görüntüleme motoru gerekir.
+Fotoğrafla başlama özelliği **DEMO**'dur: fotoğraf otomatik tanınmaz, sunucuya gönderilmez ve Garaj kaydına eklenmez; yalnızca düzenleyicide geçici referans olarak kullanılır. Kullanıcı aile seçerek en fazla üç örnek başlangıç modeli görür; tüm parçaları kendisi değiştirebilir. Garajda bütün bisiklet tipleri 3B önizlenir.
 
 ## Eski destek/hediye yaması
 
@@ -69,7 +69,7 @@ APK yolu: `build/app/outputs/flutter-apk/app-release.apk`.
 - `lib/routing/`: BRouter rota isteği, rota modeli ve paylaşım.
 - `lib/album/`: Yerel albüm, fotoğraf/not paylaşımı ve akış.
 - `lib/group/`: Grup sürüşü ve grup konum işlemleri.
-- `lib/garage/`: Yerel bisiklet garajı, tasarım düzenleyici ve 2B önizleme.
+- `lib/garage/`: Yerel bisiklet garajı, tasarım düzenleyici ve 3B önizleme.
 - `lib/privacy/`: Gizlilik açıklaması ve ev bölgesi maskeleme.
 - `lib/core/kadansas_ui.dart`: Diğer mevcut ekranlarda kullanılan ortak tasarım bileşenleri ve işlev ikonları.
 - `assets/icons/`: Mevcut gezinme/harita/işlev ikonları ve bisiklet GPS konum işareti. Eski hediye görselleri ve dekoratif ikon seti kaynak paketinden çıkarılmıştır.
