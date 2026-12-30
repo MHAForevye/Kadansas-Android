@@ -167,12 +167,26 @@ class Sunucu {
         await depo.yaz(k, null);
       }
     }
+    // Supabase Flutter SDK'sının signInAnonymously() isteğiyle aynı gövdeyi
+    // gönder. Boş `{}` gövdesi bazı GoTrue sürümlerinde anonim kayıt olarak
+    // tanınmayıp normal kayıt doğrulamasına düşebiliyor.
     r = await http
-        .post(Uri.parse('$url/auth/v1/signup'), headers: baslik, body: '{}')
+        .post(
+          Uri.parse('$url/auth/v1/signup'),
+          headers: baslik,
+          body: jsonEncode({
+            'data': <String, dynamic>{},
+            'gotrue_meta_security': <String, dynamic>{
+              'captcha_token': null,
+            },
+          }),
+        )
         .timeout(const Duration(seconds: 15));
     if (r.statusCode >= 300) {
-      throw const Hata(
-          'Giriş yapılamadı. Supabase\'de "anonim giriş" açık mı?');
+      throw Hata(_authHatasi(
+        r,
+        varsayilan: 'Anonim oturum açılamadı. Supabase Auth ayarlarını kontrol et.',
+      ));
     }
     await _kaydet(r);
     await _rpc('profil_hazirla', {'p_ad': depo.ad});
@@ -250,13 +264,36 @@ class Sunucu {
     await depo.yaz('hesap_eposta_bekliyor', null);
   }
 
-  String _authHatasi(http.Response r) {
+  String _authHatasi(
+    http.Response r, {
+    String varsayilan = 'E-posta veya şifre doğrulanamadı.',
+  }) {
     try {
       final j = jsonDecode(utf8.decode(r.bodyBytes)) as Map;
-      final m = j['msg'] ?? j['message'] ?? j['error_description'];
-      if (m is String && m.isNotEmpty) return m;
+      final kod = (j['error_code'] ?? j['code'])?.toString();
+      final mesaj = [
+        j['msg'],
+        j['message'],
+        j['error_description'],
+        j['error'],
+      ].whereType<String>().map((s) => s.trim()).firstWhere(
+            (s) => s.isNotEmpty,
+            orElse: () => '',
+          );
+
+      if (kod == 'anonymous_provider_disabled') {
+        return 'Supabase anonim oturum açmayı reddetti. Auth ayarlarında '
+            'Anonymous Sign-Ins seçeneğini kontrol et.';
+      }
+      if (kod == 'captcha_failed') {
+        return 'Supabase CAPTCHA doğrulaması başarısız oldu. CAPTCHA ayarlarını kontrol et.';
+      }
+      if (mesaj.isNotEmpty) {
+        return 'Supabase Auth hatası (${r.statusCode}): $mesaj'
+            '${kod == null || kod.isEmpty ? '' : ' [$kod]'}';
+      }
     } catch (_) {}
-    return 'E-posta veya şifre doğrulanamadı (${r.statusCode}).';
+    return '$varsayilan (${r.statusCode}).';
   }
 
   /// Yeni tamamlanan tek sürüşü hemen buluta yazar.
