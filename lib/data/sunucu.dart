@@ -55,6 +55,14 @@ class Sunucu {
   String? get kimlik => depo.oku('kimlik');
   String? get hesapEpostasi => depo.oku('hesap_eposta');
 
+  /// Kısa ömürlü Cloudflare grup bileti almak için yenilenmiş Supabase erişim belirteci.
+  Future<String> erisimBelirteci() async {
+    await oturum();
+    final token = _erisim;
+    if (token == null || token.isEmpty) throw const Hata('Oturum belirteci alınamadı.');
+    return token;
+  }
+
   /// Mevcut REST oturumunu Supabase Auth'a aktarır ve Google kimliğini
   /// aynı UID'ye bağlar. Yeni kullanıcı oluşturmaz.
   Future<void> googleKimligiBagla() async {

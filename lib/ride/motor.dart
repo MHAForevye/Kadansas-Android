@@ -127,6 +127,9 @@ class SurusMotoru extends ChangeNotifier {
   int _parca = 0, _sapma = 0;
   bool _katildi = false, _yenileniyor = false, _kapandi = false;
   bool _kopruOnayi = false, _grupMesgul = false;
+  bool _grupAkisiAktif = false;
+  String? _grupAktifId;
+  StreamSubscription<List<Uye>>? _grupCanliAbone;
   DateTime _sonYenileme = DateTime(2000),
       _sonUyari = DateTime(2000),
       _sonGonderim = DateTime(2000),
@@ -204,20 +207,47 @@ class SurusMotoru extends ChangeNotifier {
   void _grupZamanlayiciKur() {
     _zamanlayici?.cancel();
     _zamanlayici = null;
-    if (depo.oku('grup_id') != null && sunucu.hazir) {
-      _zamanlayici =
-          Timer.periodic(const Duration(seconds: 5), (_) => _grupTuru());
+    _grupCanliAbone?.cancel();
+    _grupCanliAbone = null;
+    _grupAkisiAktif = false;
+    final id = depo.oku('grup_id');
+    _grupAktifId = id;
+    if (id != null && sunucu.hazir) {
+      // Cloudflare WebSocket konumları sunucu tarafından yayınlar; böylece
+      // her 9,5 saniyede bir Supabase grup üyesi sorgusu gerekmez.
+      if (cloudflareGrup.hazir) {
+        _grupCanliAbone = grupCanliBaglan(id, durum: (aktif) {
+          _grupAkisiAktif = aktif;
+          if (!aktif) _sonCekim = DateTime(2000);
+        }).listen((yeni) {
+          uyeler = yeni;
+          final p = konum;
+          if (p != null) _kopmaKontrol(konumdan(p), DateTime.now());
+          notifyListeners();
+        }, onError: (_) {
+          _grupAkisiAktif = false;
+          _sonCekim = DateTime(2000);
+        });
+      }
+      _zamanlayici = Timer.periodic(const Duration(seconds: 5), (_) => _grupTuru());
     }
   }
 
   /// Sürüş sırasında gruba katılma ya da gruptan ayrılma da geçerli olsun.
   void _grupDurumuBak() {
     if (_kapandi) return;
-    if (depo.oku('grup_id') != null) {
-      if (_zamanlayici == null && !duraklatildi) _grupZamanlayiciKur();
-    } else if (_zamanlayici != null || uyeler.isNotEmpty) {
+    final id = depo.oku('grup_id');
+    if (id != null) {
+      if (!duraklatildi && (_zamanlayici == null || _grupAktifId != id)) {
+        _grupZamanlayiciKur();
+      }
+    } else if (_zamanlayici != null || _grupCanliAbone != null || uyeler.isNotEmpty) {
       _zamanlayici?.cancel();
       _zamanlayici = null;
+      _grupCanliAbone?.cancel();
+      _grupCanliAbone = null;
+      _grupAktifId = null;
+      _grupAkisiAktif = false;
       uyeler = [];
       _kopmaBasi.clear();
       _kopmaSoylendi.clear();
@@ -248,6 +278,19 @@ class SurusMotoru extends ChangeNotifier {
     duraklatildi = true; _duraklamaBasladi = DateTime.now();
     await _abone?.cancel(); _abone = null;
     _zamanlayici?.cancel(); _zamanlayici = null;
+    await _grupCanliAbone?.cancel();
+    _grupCanliAbone = null;
+    _grupAkisiAktif = false;
+    // Molada son GPS noktasını grupta canlıymış gibi göstermeye devam etme.
+    final grupId = depo.oku('grup_id');
+    if (grupId != null && sunucu.hazir) {
+      try {
+        await konumSil(grupId);
+        await depo.yaz('konum_silinecek', null);
+      } catch (_) {
+        await depo.yaz('konum_silinecek', grupId);
+      }
+    }
     ses.sus(); notifyListeners(); await _yedekle(force: true);
   }
 
@@ -606,12 +649,12 @@ class SurusMotoru extends ChangeNotifier {
     final ben = konumdan(p);
     final simdi = DateTime.now();
     final donusYakin = siradaki != null && siradakiUzaklik < 100;
-    // Uyarlanır aralık: dururken 60, dönüşte veya kopmada 5, yoksa 10 sn.
+    // Ücretsiz sunucu kotasını korumak için: dururken 60, dönüş/kopmada 5, normal sürüşte 15 sn.
     final aralik = p.speed < 0.8
         ? 60
         : (donusYakin || _kopmaSoylendi.isNotEmpty)
             ? 5
-            : 10;
+            : 15;
     try {
       if (simdi.difference(_sonGonderim).inMilliseconds >= aralik * 1000 - 500) {
         _sonGonderim = simdi;
@@ -622,7 +665,7 @@ class SurusMotoru extends ChangeNotifier {
           await konumGonder(id, ben);
         }
       }
-      if (simdi.difference(_sonCekim).inMilliseconds >= 9500) {
+      if (!_grupAkisiAktif && simdi.difference(_sonCekim).inMilliseconds >= 9500) {
         _sonCekim = simdi;
         final yeni = await grupUyeleri(id);
         // Üye olan en azından kendini görür; boş liste grubun bittiğini gösterir.
@@ -646,6 +689,10 @@ class SurusMotoru extends ChangeNotifier {
   Future<void> _grupBitti() async {
     _zamanlayici?.cancel();
     _zamanlayici = null;
+    _grupCanliAbone?.cancel();
+    _grupCanliAbone = null;
+    _grupAktifId = null;
+    _grupAkisiAktif = false;
     uyeler = [];
     _kopmaBasi.clear();
     _kopmaSoylendi.clear();
@@ -675,6 +722,9 @@ class SurusMotoru extends ChangeNotifier {
 
   void _durdur() {
     _abone?.cancel();
+    _grupCanliAbone?.cancel();
+    _grupCanliAbone = null;
+    _grupAkisiAktif = false;
     _zamanlayici?.cancel();
     _yedekZamanlayici?.cancel();
     ses.sus();
