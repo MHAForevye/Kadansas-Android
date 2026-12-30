@@ -31,3 +31,7 @@ flutter:
     - assets/ikon.png
     - assets/icons/
     - assets/garaj/models/
+    - assets/hediyeler/starter_profile_frame_01.png
+    - assets/hediyeler/free_ramazan_frame_01.png
+    - assets/hediyeler/middle_profile_frame_01.png
+    - assets/hediyeler/large_obsidian_frame_01.png

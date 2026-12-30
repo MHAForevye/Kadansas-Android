@@ -39,6 +39,19 @@ class Sunucu {
   int _bitis = 0;
   Future<void>? _acilis;
 
+  /// Google kimliği bu cihazdaki oturumda görünüyor mu?
+  bool get googleBagli {
+    if (!googleAuthHazir) return false;
+    try {
+      final k = Supabase.instance.client.auth.currentUser;
+      return k != null &&
+          k.id == kimlik &&
+          (k.identities?.any((i) => i.provider == 'google') ?? false);
+    } catch (_) {
+      return false;
+    }
+  }
+
   String? get kimlik => depo.oku('kimlik');
   String? get hesapEpostasi => depo.oku('hesap_eposta');
 
@@ -435,6 +448,65 @@ class Sunucu {
             body: jsonEncode(veri))
         .timeout(const Duration(seconds: 15));
     _coz(r);
+  }
+
+  Future<void> guncelle(String sorgu, Map<String, dynamic> veri) async {
+    await oturum();
+    final r = await http
+        .patch(Uri.parse('$url/rest/v1/$sorgu'),
+            headers: {
+              ...basliklar,
+              'Content-Type': 'application/json',
+              'Prefer': 'return=minimal'
+            },
+            body: jsonEncode(veri))
+        .timeout(const Duration(seconds: 15));
+    _coz(r);
+  }
+
+  /// Satır yoksa ekler, [catisma] sütunu eşleşiyorsa günceller.
+  Future<void> ustYaz(
+      String tablo, String catisma, Map<String, dynamic> veri) async {
+    await oturum();
+    final r = await http
+        .post(Uri.parse('$url/rest/v1/$tablo?on_conflict=$catisma'),
+            headers: {
+              ...basliklar,
+              'Content-Type': 'application/json',
+              'Prefer': 'resolution=merge-duplicates,return=minimal'
+            },
+            body: jsonEncode(veri))
+        .timeout(const Duration(seconds: 20));
+    _coz(r);
+  }
+
+  /// Kalıcı hesaptan bu telefonda çıkış yapar. Yerel sürüşlere dokunmaz.
+  Future<void> cikisYap() async {
+    if (_authSdkHazir) {
+      // SDK oturumu kalırsa bir sonraki açılışta hesap geri gelirdi.
+      try {
+        await Supabase.instance.client.auth.signOut();
+      } catch (_) {}
+    }
+    if (_erisim != null) {
+      try {
+        await http
+            .post(Uri.parse('$url/auth/v1/logout?scope=local'),
+                headers: basliklar)
+            .timeout(const Duration(seconds: 10));
+      } catch (_) {} // çevrimdışıyken de telefondan çıkılır
+    }
+    oturumBilgisiniTemizle();
+    for (final k in const [
+      'yenileme',
+      'kimlik',
+      'hesap_eposta',
+      'hesap_eposta_bekliyor',
+      'grup_id',
+      'grup_kod',
+    ]) {
+      await depo.yaz(k, null);
+    }
   }
 
   Future<void> sil(String sorgu) async {

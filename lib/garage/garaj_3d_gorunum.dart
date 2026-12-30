@@ -55,9 +55,16 @@ Future<Uint8List> bisikletIkonu(GarajBisikleti b) async {
 /// Döndürülebilir, yakınlaştırılabilir 3B bisiklet önizlemesi.
 /// [sabit] true ise liste küçük resmi olarak hareketsiz çizilir.
 class Garaj3dGorunum extends StatefulWidget {
-  const Garaj3dGorunum({super.key, required this.bisiklet, this.sabit = false});
+  const Garaj3dGorunum(
+      {super.key,
+      required this.bisiklet,
+      this.sabit = false,
+      this.yaziRengi = gri});
 
   final bool sabit;
+
+  /// İpucu ve sıfırlama simgesinin rengi (koyu zeminde açık ton).
+  final Color yaziRengi;
 
   final GarajBisikleti bisiklet;
 
@@ -178,14 +185,14 @@ class _Garaj3dGorunumState extends State<Garaj3dGorunum> {
             ),
           ),
         ),
-        const Positioned(
+        Positioned(
           left: 10,
           right: 52,
           bottom: 8,
           child: IgnorePointer(
             child: Text(
               'Sürükle: döndür · İki parmak: yakınlaştır',
-              style: TextStyle(color: gri, fontSize: 10, fontWeight: FontWeight.w600),
+              style: TextStyle(color: widget.yaziRengi, fontSize: 10, fontWeight: FontWeight.w600),
             ),
           ),
         ),
@@ -195,7 +202,7 @@ class _Garaj3dGorunumState extends State<Garaj3dGorunum> {
           child: IconButton(
             tooltip: 'Görünümü sıfırla',
             onPressed: _sifirla,
-            icon: const Icon(Icons.restart_alt, size: 20, color: gri),
+            icon: Icon(Icons.restart_alt, size: 20, color: widget.yaziRengi),
           ),
         ),
       ],

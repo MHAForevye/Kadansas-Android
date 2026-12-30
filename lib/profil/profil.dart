@@ -1,19 +1,44 @@
-import 'package:flutter/material.dart';
-import 'package:geolocator/geolocator.dart';
-import 'package:maplibre_gl/maplibre_gl.dart';
+import 'dart:io';
 
-import '../core/yerel.dart';
-import '../ride/surus_ekrani.dart';
+import 'package:flutter/material.dart';
+
 import '../core/depo.dart';
-import '../core/kadansas_ui.dart';
 import '../core/tema.dart';
 import '../data/sunucu.dart';
-import '../garage/garaj_ekrani.dart';
-import 'anket.dart';
-import 'ev_sec.dart';
-import 'metinler.dart';
-import 'bildirimler.dart';
-import 'tanitim.dart';
+import '../garage/garaj_3d_gorunum.dart';
+import '../garage/garaj_model.dart';
+import 'arkadaslar.dart';
+import 'ayarlar.dart';
+import 'duzenle.dart';
+import 'hesap.dart';
+import 'profil_tema.dart';
+import 'sekmeler.dart';
+import 'sosyal.dart';
+import 'veri.dart';
+
+export 'ayarlar.dart' show MetinSayfasi, Indirmeler;
+
+const _sekmeler = [
+  'Genel Bakış',
+  'Sürüşler',
+  'Arkadaşlar',
+  'Başarılar',
+  'Rekorlar'
+];
+
+/// Garajda bisiklet yokken vitrinde gösterilen örnek model.
+const _ornekBisiklet = GarajBisikleti(
+  id: 'vitrin-ornek',
+  ad: 'Örnek model',
+  tip: 'road_race',
+  kadroRengi: '#4D83C5',
+  ikincilRenk: '#DCE7F2',
+  gidon: 'drop',
+  sele: 'race',
+  teker: '700c',
+  fren: 'disc_mech',
+  aksesuarlar: [],
+);
 
 class ProfilSekmesi extends StatefulWidget {
   const ProfilSekmesi({super.key});
@@ -22,27 +47,39 @@ class ProfilSekmesi extends StatefulWidget {
 }
 
 class _ProfilSekmesiState extends State<ProfilSekmesi> {
-  late final _ad = TextEditingController(text: depo.ad);
-  late final _eposta = TextEditingController(text: sunucu.hesapEpostasi ?? '');
-  final _parola = TextEditingController();
-  String? _guven, _yedekDurum;
-  bool _bulutMesgul = false;
-  bool _epostaOnayBekliyor = false;
+  int _sekme = 0;
+  List<SurusOzeti>? _surusler;
+  String _imza = '';
+  String? _guven;
 
   @override
   void initState() {
     super.initState();
-    _epostaOnayBekliyor = depo.oku('hesap_eposta_bekliyor') != null;
-    if (_eposta.text.isEmpty) _eposta.text = depo.oku('hesap_eposta_bekliyor') ?? '';
+    depo.addListener(_depoDegisti);
+    _surusleriYukle();
+    Sosyal.yenile();
     _guvenAl();
   }
 
   @override
   void dispose() {
-    _ad.dispose();
-    _eposta.dispose();
-    _parola.dispose();
+    depo.removeListener(_depoDegisti);
     super.dispose();
+  }
+
+  void _depoDegisti() {
+    if (!mounted) return;
+    if (ProfilVeri.surusImzasi() != _imza) _surusleriYukle();
+    setState(() {});
+  }
+
+  Future<void> _surusleriYukle() async {
+    _imza = ProfilVeri.surusImzasi();
+    var l = <SurusOzeti>[];
+    try {
+      l = await ProfilVeri.surusler();
+    } catch (_) {}
+    if (mounted) setState(() => _surusler = l);
   }
 
   Future<void> _guvenAl() async {
@@ -51,471 +88,298 @@ class _ProfilSekmesiState extends State<ProfilSekmesi> {
       final j = await sunucu.rpc('istatistigim') as Map;
       if (mounted) {
         setState(() => _guven = j['onayli'] == true
-            ? '✔ Onaylı sürücü · ${j['dogru']} doğrulanmış geçit'
+            ? 'Onaylı sürücü · ${j['dogru']} doğrulanmış geçit'
             : '${j['dogru']}/5 doğrulanmış geçit bildirimi');
       }
     } catch (_) {}
   }
 
-  Future<void> _adKaydet() async {
-    final ad = _ad.text.trim();
-    if (ad.isEmpty) return;
-    await depo.yaz('ad', ad);
-    try {
-      if (sunucu.hazir) await sunucu.rpc('profil_hazirla', {'p_ad': ad});
-      if (mounted) bildir(context, 'Kaydedildi.');
-    } catch (e) {
-      if (mounted) bildir(context, hataYazisi(e));
-    }
+  void _sekmeSec(int i) => setState(() => _sekme = i);
+
+  Widget _ustBaslik(BuildContext context) => Row(children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: Image.asset('assets/ikon.png', width: 30, height: 30),
+        ),
+        const SizedBox(width: 8),
+        const Expanded(
+          child: Text('Kadansas',
+              style: TextStyle(
+                  color: pAna, fontSize: 22, fontWeight: FontWeight.w800)),
+        ),
+        IconButton(
+          tooltip: 'Kişi ara',
+          icon: const Icon(Icons.search),
+          onPressed: () => profilAc(context, const KisiAramaEkrani()),
+        ),
+        ValueListenableBuilder<SosyalDurum?>(
+          valueListenable: Sosyal.durum,
+          builder: (_, d, __) => IconButton(
+            tooltip: 'Bildirimler',
+            icon: Badge(
+              isLabelVisible: d != null && d.gelen.isNotEmpty,
+              label: Text('${d?.gelen.length ?? 0}'),
+              child: const Icon(Icons.notifications_outlined),
+            ),
+            onPressed: () => profilAc(context, const BildirimMerkezi()),
+          ),
+        ),
+        IconButton(
+          tooltip: 'Ayarlar',
+          icon: const Icon(Icons.settings_outlined),
+          onPressed: () => profilAc(context, const AyarlarEkrani()),
+        ),
+      ]);
+
+  Widget _fotografDosyasi(String anahtar, Widget yedek) => FutureBuilder<File?>(
+        key: ValueKey('$anahtar:${depo.oku(anahtar)}'),
+        future: ProfilVeri.foto(anahtar),
+        builder: (_, s) => s.data == null
+            ? yedek
+            : Image.file(s.data!,
+                fit: BoxFit.cover,
+                cacheWidth: 1280,
+                errorBuilder: (_, __, ___) => yedek),
+      );
+
+  Widget _vitrin(BuildContext context) {
+    final kendi = ProfilVeri.vitrinBisikleti;
+    final bisiklet = kendi ?? _ornekBisiklet;
+    final kapak = ProfilVeri.kapak;
+    final cizim = CustomPaint(painter: KapakRessami(kapak));
+    final Widget model = Padding(
+      padding: const EdgeInsets.only(top: 28),
+      child: Garaj3dGorunum(
+          key: ValueKey(bisiklet.id),
+          bisiklet: bisiklet,
+          yaziRengi: Colors.white70),
+    );
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(18),
+      child: SizedBox(
+        height: 260,
+        child: Stack(fit: StackFit.expand, children: [
+          kapak == 'foto'
+              ? _fotografDosyasi('profil_kapak_foto',
+                  const CustomPaint(painter: KapakRessami('dag')))
+              : cizim,
+          if (ProfilVeri.bisikletFotosuSecili)
+            _fotografDosyasi('profil_bisiklet_foto', model)
+          else
+            model,
+          Positioned(
+            left: 12,
+            top: 12,
+            right: 120,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                    color: const Color(0x99203D58),
+                    borderRadius: BorderRadius.circular(8)),
+                child: Text(kendi?.ad ?? 'Örnek model · kendi bisikletini ekle',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white, fontSize: 12)),
+              ),
+            ),
+          ),
+          Positioned(
+            right: 10,
+            top: 8,
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(
+                  backgroundColor: Colors.white,
+                  foregroundColor: pKoyu,
+                  minimumSize: const Size(64, 38)),
+              onPressed: () => vitrinDuzenle(context),
+              icon: const Icon(Icons.edit_outlined, size: 18),
+              label: const Text('Düzenle'),
+            ),
+          ),
+        ]),
+      ),
+    );
   }
 
-  Future<void> _googleHesabinaBagla() async {
-    setState(() => _bulutMesgul = true);
-    try {
-      await sunucu.googleKimligiBagla();
-      if (mounted) setState(() => _yedekDurum =
-          'Google doğrulaması açıldı. Tamamlandığında mevcut Kadansas hesabın korunur.');
-    } catch (e) {
-      if (mounted) setState(() => _yedekDurum = hataYazisi(e));
-    } finally {
-      if (mounted) setState(() => _bulutMesgul = false);
-    }
-  }
-
-  Future<void> _hesabiKaliciYap() async {
-    final email = _eposta.text.trim();
-    final parola = _parola.text;
-    if (!email.contains('@')) {
-      bildir(context, 'Geçerli bir e-posta adresi gir.');
-      return;
-    }
-    setState(() => _bulutMesgul = true);
-    try {
-      final onayGerekli = await sunucu.epostaKimligiEkle(email);
-      if (onayGerekli) {
-        if (mounted) setState(() {
-          _epostaOnayBekliyor = true;
-          _yedekDurum = 'Onay bağlantısı e-postana gönderildi. Bağlantıya '
-              'tıklayıp bu ekrana döndükten sonra şifreni girerek '
-              '“Onayladım, şifreyi kaydet” düğmesine bas.';
-        });
-      } else {
-        if (mounted) setState(() => _epostaOnayBekliyor = true);
-        if (parola.length < 8) {
-          throw const Hata('E-posta eklendi. Kalıcı hesap için en az 8 karakterli şifre gir ve şifreyi kaydet.');
-        }
-        await sunucu.bekleyenHesabaSifreBelirle(parola);
-        final indirilen = await sunucu.surusYedekleriniEsitle();
-        if (mounted) setState(() {
-          _epostaOnayBekliyor = false;
-          _yedekDurum = 'Hesap kalıcı hale getirildi. $indirilen sürüş geri yüklendi; yerel geçmiş buluta yedeklendi.';
-        });
-        _parola.clear();
-      }
-    } catch (e) {
-      if (mounted) setState(() => _yedekDurum = hataYazisi(e));
-    } finally {
-      if (mounted) setState(() => _bulutMesgul = false);
-    }
-  }
-
-  Future<void> _onaySonrasiSifreKaydet() async {
-    final parola = _parola.text;
-    if (parola.length < 8) {
-      bildir(context, 'En az 8 karakterli bir şifre gir.');
-      return;
-    }
-    setState(() => _bulutMesgul = true);
-    try {
-      await sunucu.bekleyenHesabaSifreBelirle(parola);
-      final indirilen = await sunucu.surusYedekleriniEsitle();
-      if (mounted) setState(() {
-        _epostaOnayBekliyor = false;
-        _yedekDurum = 'E-posta onaylandı ve hesap kalıcı hale getirildi. '
-            '$indirilen sürüş geri yüklendi; yerel geçmiş yedeklendi.';
-      });
-      _parola.clear();
-    } catch (e) {
-      if (mounted) setState(() => _yedekDurum = hataYazisi(e));
-    } finally {
-      if (mounted) setState(() => _bulutMesgul = false);
-    }
-  }
-
-  Future<void> _hesabaGiris() async {
-    final email = _eposta.text.trim();
-    final parola = _parola.text;
-    if (!email.contains('@') || parola.isEmpty) {
-      bildir(context, 'E-posta ve şifreni gir.');
-      return;
-    }
-    setState(() => _bulutMesgul = true);
-    try {
-      await sunucu.epostaIleGiris(email, parola);
-      final indirilen = await sunucu.surusYedekleriniEsitle();
-      if (mounted) setState(() => _epostaOnayBekliyor = false);
-      if (mounted) setState(() => _yedekDurum =
-          'Hesaba giriş yapıldı. $indirilen sürüş buluttan geri yüklendi; bu telefondaki kayıtlar da yedeklendi.');
-      _parola.clear();
-    } catch (e) {
-      if (mounted) setState(() => _yedekDurum = hataYazisi(e));
-    } finally {
-      if (mounted) setState(() => _bulutMesgul = false);
-    }
-  }
-
-  Future<void> _yedekleriEsitle() async {
-    setState(() => _bulutMesgul = true);
-    try {
-      final indirilen = await sunucu.surusYedekleriniEsitle();
-      if (mounted) setState(() => _yedekDurum =
-          '$indirilen yeni sürüş buluttan geri yüklendi; yerel geçmiş buluta eşitlendi.');
-    } catch (e) {
-      if (mounted) setState(() => _yedekDurum = hataYazisi(e));
-    } finally {
-      if (mounted) setState(() => _bulutMesgul = false);
-    }
-  }
-
-  Future<void> _widgetEkle() => showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        builder: (c) => SafeArea(
-          child: SingleChildScrollView(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              for (final (i, ad) in const [
-                'Hızlı sürüş', 'Canlı sürüş', 'İstatistik', 'Haftalık hedef'
-              ].indexed)
-                ListTile(
-                  leading: const Icon(Icons.add_to_home_screen),
-                  title: Text(ad),
-                  onTap: () async {
-                    final sonuc = await yerel('widget$i');
-                    if (c.mounted) Navigator.pop(c);
-                    if (sonuc != '1' && mounted) {
-                      bildir(context, 'Telefonun otomatik eklemeye izin vermiyor.');
-                    }
-                  },
+  Widget _kimlik(BuildContext context) {
+    final kadi = ProfilVeri.kullaniciAdi;
+    final bio = ProfilVeri.biyografi;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        InkWell(
+          customBorder: const CircleBorder(),
+          onTap: () => avatarSec(context),
+          child: Semantics(
+            label: 'Profil fotoğrafını değiştir',
+            child: Stack(children: [
+              ProfilFoto(
+                  ad: depo.ad,
+                  foto: ProfilVeri.avatar,
+                  cerceve: ProfilVeri.cerceve,
+                  boyut: 100),
+              const Positioned(
+                right: 0,
+                bottom: 0,
+                child: CircleAvatar(
+                  radius: 14,
+                  backgroundColor: pAna,
+                  child: Icon(Icons.edit, size: 15, color: Colors.white),
                 ),
-              const Padding(
-                padding: EdgeInsets.all(16),
-                child: Text(
-                    'Bir şey olmazsa: ana ekranda boş yere uzun bas → Widget’lar → Kadansas. '
-                    'Xiaomi/Redmi’de uygulama izinlerinden “Ana ekran kısayolları”nı aç.'),
               ),
             ]),
           ),
         ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(depo.ad,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style:
+                    const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+            Text(kadi.isEmpty ? 'Kullanıcı adı seçilmedi' : '@$kadi',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: pIkincil)),
+            if (bio.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(bio, maxLines: 4, overflow: TextOverflow.ellipsis),
+              ),
+            if (_guven != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(_guven!,
+                    style: const TextStyle(color: pAna, fontSize: 12)),
+              ),
+            const SizedBox(height: 8),
+            OutlinedButton(
+              onPressed: () => profilAc(context, const ProfilDuzenle()),
+              child: const Text('Profili düzenle'),
+            ),
+          ]),
+        ),
+      ]),
+    );
+  }
+
+  Widget _istatistik(IconData ikon, String deger, String ad, int sekme) =>
+      Expanded(
+        child: Card(
+          margin: const EdgeInsets.all(3),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => _sekmeSec(sekme),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(ikon, color: pAna, size: 22),
+                    const SizedBox(height: 6),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(deger,
+                          style: const TextStyle(
+                              fontSize: 22, fontWeight: FontWeight.w800)),
+                    ),
+                    Text(ad,
+                        style:
+                            const TextStyle(color: pIkincil, fontSize: 12)),
+                  ]),
+            ),
+          ),
+        ),
       );
 
-  Future<void> _hesabiSil() async {
-    if (aktifSurus.value != null) {
-      bildir(context, 'Önce devam eden sürüşü bitir.');
-      return;
-    }
-    // Sunucuda hesap hiç açılmadıysa (ya da sunucu yoksa) yalnızca telefon silinir.
-    final sunucuda = sunucu.hazir && depo.oku('yenileme') != null;
-    final evet = await onayla(
-        context,
-        'Her şey silinsin mi?',
-        sunucuda
-            ? 'Supabase hesabın, bulut sürüş yedeklerin, paylaşımların ve telefondaki ayarların kalıcı olarak silinir. Bu işlem geri alınamaz.'
-            : 'Telefondaki sürüşlerin, rotaların, fotoğrafların ve ayarların kalıcı olarak silinir. Bu işlem geri alınamaz.',
-        evet: sunucuda ? 'Hesabımı sil' : 'Verilerimi sil');
-    if (!evet || !mounted) return;
-    try {
-      if (sunucuda) {
-        try {
-          await sunucu.oturum(yeniAcabilir: false);
-          // Önce cihazdaki çevrimdışı haritaları sil. Eklenti hatası olursa
-          // sunucu hesabı henüz kalıcı olarak silinmemiş olsun.
-          await _haritalariSil();
-          // Kullanıcı klasöründeki Storage nesneleri SQL değil Storage API ile silinir.
-          await sunucu.fotoKlasoruSil();
-          await sunucu.rpc('hesabimi_sil');
-        } on OturumHatasi {
-          if (!mounted) return;
-          final yerel = await onayla(
-              context,
-              'Sunucudaki hesaba ulaşılamıyor',
-              'Oturum geçersiz olduğu için sunucudaki veriler silinemiyor; orada kalır. '
-                  'Yalnızca telefondaki veriler silinsin mi?',
-              evet: 'Telefondan sil');
-          if (!yerel) return;
-          await _haritalariSil();
-        }
-      } else {
-        try {
-          await _haritalariSil();
-        } catch (_) {} // harita eklentisi hatası veri silmeyi engellemesin
-      }
-      // Auth kaydı silindi; silinmiş JWT bellekte tutulmamalı.
-      sunucu.oturumBilgisiniTemizle();
-      // Yerel fotoğraflar, sürüş izleri ve ayarlar tek işlemde temizlenir.
-      await depo.herSeyiSil();
-      if (!mounted) return;
-      Navigator.pushAndRemoveUntil(context,
-          MaterialPageRoute(builder: (_) => const Tanitim()), (_) => false);
-    } catch (e) {
-      if (mounted) bildir(context, hataYazisi(e));
-    }
+  Widget _istatistikler(List<SurusOzeti> l) {
+    final t = Toplam.hesapla(l);
+    final kartlar = [
+      _istatistik(Icons.route_outlined,
+          l.isEmpty ? '0 km' : mesafeYazisi(t.mesafe), 'Toplam mesafe', 1),
+      _istatistik(Icons.speed, hizYazisi(t.maxHiz), 'En yüksek hız', 4),
+      _istatistik(Icons.terrain_outlined, '${t.tirmanis.round()} m',
+          'Toplam tırmanış', 4),
+      _istatistik(Icons.flag_outlined, '${t.sayi}', 'Tamamlanan sürüş', 1),
+    ];
+    return Column(children: [
+      Row(children: kartlar.sublist(0, 2)),
+      Row(children: kartlar.sublist(2)),
+    ]);
   }
 
-  Future<void> _haritalariSil() async {
-    for (final bolge in await getListOfRegions()) {
-      await deleteOfflineRegion(bolge.id);
-    }
-  }
-
-  void _sayfa(Widget w) =>
-      Navigator.push(context, MaterialPageRoute(builder: (_) => w));
-
-  /// Sunucu ayarları eksikse butonu gri ve tepkisiz bırakmak yerine,
-  /// kullanıcıya bu APK'nın yapılandırmasız üretildiğini açıkça bildir.
-  VoidCallback? _sunucuButonu(
-    Future<void> Function() islem, {
-    bool ekDevreDisi = false,
-  }) {
-    if (_bulutMesgul || ekDevreDisi) return null;
-    return () {
-      if (!sunucu.hazir) {
-        setState(() => _yedekDurum =
-            'Bu APK Supabase bağlantı bilgileri olmadan derlenmiş. GitHub Actions '
-            'içinde SUPABASE_URL ve SUPABASE_ANON_KEY değerlerini Variables '
-            'veya Secrets bölümüne ekleyip yeni APK üret.');
-        return;
-      }
-      islem();
-    };
-  }
-
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-        listenable: depo,
-        builder: (context, _) =>
-            ListView(padding: const EdgeInsets.all(16), children: [
-          const KadansasEyebrow('Kadansas · Profil ve ayarlar'),
-          const SizedBox(height: 8),
-          KadansasPanel(
-            color: maviKoyu,
-            child: Row(children: [
-              Container(
-                width: 62, height: 62,
-                decoration: BoxDecoration(color: beyaz, shape: BoxShape.circle, border: Border.all(color: asfalt, width: 1.5)),
-                alignment: Alignment.center,
-                child: const KadansasIcon('settings', size: 46),
-              ),
-              const SizedBox(width: 13),
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Text('Kadansas', style: TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w800)),
-                Text('Sürüş tercihlerin ve gizlilik ayarların', style: TextStyle(color: Colors.white.withOpacity(.88), fontSize: 12)),
-              ])),
-            ]),
-          ),
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.pedal_bike, size: 32, color: maviKoyu),
-              title: const Text('Bisiklet garajım', style: TextStyle(fontWeight: FontWeight.w800)),
-              subtitle: const Text('Kendi bisikletini veya hayalindeki tasarımı oluştur.'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => _sayfa(const GarajEkrani()),
-            ),
-          ),
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.widgets_outlined, size: 32, color: maviKoyu),
-              title: const Text('Ana ekran widget’ları', style: TextStyle(fontWeight: FontWeight.w800)),
-              subtitle: const Text('Sürüş, istatistik ve hedefi ana ekrana ekle.'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: _widgetEkle,
-            ),
-          ),
-          TextField(
-            controller: _ad,
-            maxLength: 30,
-            decoration: InputDecoration(
-              labelText: 'Takma adın',
-              suffixIcon: IconButton(
-                  icon: const Icon(Icons.check), onPressed: _adKaydet),
-            ),
-            onSubmitted: (_) => _adKaydet(),
-          ),
-          if (_guven != null) Text(_guven!),
-          const Anket(),
-          const SizedBox(height: 16),
-          Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Sürüş yedeği ve hesap', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 6),
-              Text(sunucu.hesapEpostasi != null
-                  ? 'Kalıcı hesap: ${sunucu.hesapEpostasi}. Sürüşler bu hesaba otomatik yedeklenir.'
-                  : _epostaOnayBekliyor
-                      ? "E-posta onayı bekleniyor: ${depo.oku('hesap_eposta_bekliyor') ?? _eposta.text}. Onaylandıktan sonra şifre belirle."
-                      : 'Mevcut anonim hesabını e-posta ile koru. Yeni telefonda aynı e-posta ve şifreyle giriş yaparak sürüşlerini geri alabilirsin.'),
-              const SizedBox(height: 10),
-              OutlinedButton.icon(
-                onPressed: _sunucuButonu(_googleHesabinaBagla),
-                icon: const Icon(Icons.account_circle_outlined),
-                label: const Text('Google hesabımı bağla'),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Google hesabı mevcut Kadansas oturumuna bağlanır; yeni hesap açılmaz. '
-                'Supabase panelinde Manual Linking etkin olmalıdır.',
-                style: TextStyle(fontSize: 12),
-              ),
-              const SizedBox(height: 6),
-              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Icon(
-                  sunucu.hazir ? Icons.cloud_done_outlined : Icons.cloud_off_outlined,
-                  size: 17,
-                  color: sunucu.hazir ? Colors.green.shade700 : Colors.red.shade700,
+  Widget _sekmeSeridi() => SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(children: [
+          for (var i = 0; i < _sekmeler.length; i++)
+            Semantics(
+              selected: i == _sekme,
+              button: true,
+              child: InkWell(
+                onTap: () => _sekmeSec(i),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                  decoration: BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(
+                          width: 2.5,
+                          color: i == _sekme ? pAna : Colors.transparent),
+                    ),
+                  ),
+                  child: Text(_sekmeler[i],
+                      style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: i == _sekme ? pAna : pIkincil)),
                 ),
-                const SizedBox(width: 6),
-                Expanded(child: Text(
-                  !sunucu.hazir
-                      ? 'Bu APK içinde Supabase yapılandırması bulunamadı. Aşağıdaki butonlara basınca eksik ayar bilgisi gösterilir.'
-                      : !sunucu.googleAuthHazir
-                          ? 'Supabase adresi ve anahtarı var; ancak Google bağlantı bileşeni başlatılamadı. Google butonuna basınca hata ayrıntısı gösterilir.'
-                          : 'Supabase yapılandırması ve Google bağlantı bileşeni bu APK içinde hazır.',
-                  style: const TextStyle(fontSize: 12),
-                )),
-              ]),
-              const SizedBox(height: 12),
-              TextField(controller: _eposta, keyboardType: TextInputType.emailAddress,
-                autofillHints: const [AutofillHints.email], decoration: const InputDecoration(labelText: 'E-posta')),
-              TextField(controller: _parola, obscureText: true,
-                autofillHints: const [AutofillHints.password], decoration: const InputDecoration(labelText: 'Şifre (en az 8 karakter)')),
-              const SizedBox(height: 10),
-              if (_bulutMesgul) const LinearProgressIndicator(),
-              FilledButton.tonalIcon(
-                onPressed: _sunucuButonu(
-                  _hesabiKaliciYap,
-                  ekDevreDisi: _epostaOnayBekliyor || sunucu.hesapEpostasi != null,
-                ),
-                icon: const Icon(Icons.verified_user_outlined),
-                label: const Text('Bu cihazdaki hesabı e-posta ile koru')),
-              if (_epostaOnayBekliyor) FilledButton.icon(
-                onPressed: _sunucuButonu(_onaySonrasiSifreKaydet),
-                icon: const Icon(Icons.lock_outline),
-                label: const Text('Onayladım, şifreyi kaydet')),
-              OutlinedButton.icon(
-                onPressed: _sunucuButonu(_hesabaGiris),
-                icon: const Icon(Icons.login),
-                label: const Text('Mevcut hesabıma giriş yap')),
-              TextButton.icon(
-                onPressed: _sunucuButonu(_yedekleriEsitle),
-                icon: const Icon(Icons.cloud_sync_outlined),
-                label: const Text('Sürüşleri şimdi yedekle / geri yükle')),
-              if (_yedekDurum != null) Padding(
-                padding: const EdgeInsets.only(top: 8), child: Text(_yedekDurum!),
-              ),
-              if (sunucu.hesapEpostasi == null) const Text(
-                'Sürüşler şu anda yalnızca bu telefonda saklanır. E-posta hesabı oluşturup yedeklemeyi açmadan uygulamayı silersen veya telefon değiştirirsen bu kayıtları geri alamazsın.',
-                style: TextStyle(fontSize: 12, color: gri)),
-              const Text('Google kimliği aynı Android hesabına bağlanabilir. Başka bir Supabase UID’sine bağlı Google hesabı otomatik birleştirilmez.',
-                style: TextStyle(fontSize: 12, color: gri)),
-            ],
-          ))),
-          const Divider(height: 32),
-          ListTile(
-            leading: const KadansasIcon('privacy', size: 30),
-            title: const Text('Ev bölgesi'),
-            subtitle: Text(depo.evMerkezi == null
-                ? 'Ayarlanmadı: paylaşımda evin görünebilir'
-                : 'Ayarlı, paylaşımlardan gizleniyor'),
-            onTap: () => _sayfa(const EvSec()),
-          ),
-          ListTile(
-            leading: const Icon(Icons.notifications_outlined),
-            title: const Text('Bildirimler ve haftalık hedef'),
-            onTap: () => _sayfa(const Bildirimler()),
-          ),
-          SwitchListTile(
-            secondary: const KadansasIcon('audio', size: 28),
-            title: const Text('Sesli yönlendirme'),
-            subtitle: const Text('Trafiği duymak için tek kulaklık kullan'),
-            value: !depo.sessiz,
-            onChanged: (v) => depo.yaz('sessiz', v ? '0' : '1'),
-          ),
-          ListTile(
-            leading: const KadansasIcon('map', size: 29),
-            title: const Text('Çevrimdışı haritalar'),
-            onTap: () => _sayfa(const Indirmeler()),
-          ),
-          ListTile(
-            leading: const KadansasIcon('battery', size: 29),
-            title: const Text('Ekran kapalıyken çalışma'),
-            onTap: () async {
-              final ac = await onayla(context, 'Pil ayarı', pilRehberi,
-                  evet: 'Ayarları aç');
-              if (ac) await Geolocator.openAppSettings();
-            },
-          ),
-          ListTile(
-            leading: const KadansasIcon('privacy', size: 29),
-            title: const Text('Gizlilik ve kullanım şartları'),
-            onTap: () => _sayfa(const MetinSayfasi()),
-          ),
-          ListTile(
-            leading: const KadansasIcon('warning', size: 29),
-            title: const Text('Hesabımı ve verilerimi sil'),
-            onTap: _hesabiSil,
-          ),
-        ]),
-      );
-}
-
-class MetinSayfasi extends StatelessWidget {
-  const MetinSayfasi({super.key});
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Gizlilik')),
-        body: const SingleChildScrollView(
-            padding: EdgeInsets.all(16), child: Text(gizlilikMetni)),
-      );
-}
-
-class Indirmeler extends StatefulWidget {
-  const Indirmeler({super.key});
-  @override
-  State<Indirmeler> createState() => _IndirmelerState();
-}
-
-class _IndirmelerState extends State<Indirmeler> {
-  List<OfflineRegion> _liste = [];
-
-  @override
-  void initState() {
-    super.initState();
-    _yukle();
-  }
-
-  Future<void> _yukle() async {
-    final l = await getListOfRegions();
-    if (mounted) setState(() => _liste = l);
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Çevrimdışı haritalar')),
-        body: ListView(children: [
-          if (_liste.isEmpty)
-            const ListTile(
-                title: Text('İndirilmiş harita yok.'),
-                subtitle: Text('Bir rotayı "Çevrimdışı indir" ile ekle.')),
-          for (final r in _liste)
-            ListTile(
-              title: Text('${r.metadata['ad'] ?? 'Bölge ${r.id}'}'),
-              trailing: IconButton(
-                icon: const Icon(Icons.delete_outline),
-                onPressed: () async {
-                  await deleteOfflineRegion(r.id);
-                  await _yukle();
-                },
               ),
             ),
         ]),
+      );
+
+  @override
+  Widget build(BuildContext context) => Theme(
+        data: profilTemasi(Theme.of(context)),
+        child: Builder(builder: (context) {
+          final l = _surusler;
+          return Material(
+            color: pZemin,
+            child: DefaultTextStyle.merge(
+              style: const TextStyle(color: pMetin),
+              child: ListView(
+                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 20),
+                  children: [
+                    _ustBaslik(context),
+                    const SizedBox(height: 6),
+                    _vitrin(context),
+                    _kimlik(context),
+                    if (l == null)
+                      const Padding(
+                        padding: EdgeInsets.all(30),
+                        child: Center(child: CircularProgressIndicator()),
+                      )
+                    else ...[
+                      _istatistikler(l),
+                      const SizedBox(height: 6),
+                      _sekmeSeridi(),
+                      const Divider(height: 1, color: pCizgi),
+                      const SizedBox(height: 6),
+                      switch (_sekme) {
+                        1 => SuruslerSekmesi(l),
+                        2 => const ArkadaslarSekmesi(),
+                        3 => BasarilarSekmesi(l),
+                        4 => RekorlarSekmesi(l),
+                        _ => GenelBakis(surusler: l, sekmeyeGit: _sekmeSec),
+                      },
+                    ],
+                  ]),
+            ),
+          );
+        }),
       );
 }
