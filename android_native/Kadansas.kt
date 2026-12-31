@@ -175,5 +175,6 @@ class Alici : BroadcastReceiver() {
         if (i.action == "hatirlat" && Yerel.aktif(c) == null)
             Yerel.bildir(c, 2, "Kadansas", "Bugün biraz pedal çevirmeye ne dersin?", "sur")
         Yerel.kur(c)
+        Ikon.uygula(c)
     }
 }

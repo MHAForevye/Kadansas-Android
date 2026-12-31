@@ -17,6 +17,8 @@ class MainActivity : FlutterActivity() {
     }
     override fun onCreate(b: Bundle?) { hedef = intent?.getStringExtra("ac"); super.onCreate(b) }
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); setIntent(i); hedef = i.getStringExtra("ac") }
+    // Simge yalnız uygulama ekrandan ayrılınca değişir.
+    override fun onStop() { super.onStop(); if (!isChangingConfigurations) Ikon.uygula(applicationContext) }
     override fun configureFlutterEngine(e: FlutterEngine) {
         super.configureFlutterEngine(e)
         MethodChannel(e.dartExecutor.binaryMessenger, "kadansas/yerel").setMethodCallHandler { m, r ->
@@ -30,6 +32,7 @@ class MainActivity : FlutterActivity() {
                         requestPermissions(arrayOf(izin), 2)
                     } else r.success(null)
                 }
+                "ozelGun" -> r.success(OzelGun.bul(OzelGun.bugun()))
                 "yenile" -> { Yerel.yenile(applicationContext); r.success(null) }
                 "kur" -> {
                     if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
