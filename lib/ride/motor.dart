@@ -10,6 +10,7 @@ import '../core/geo.dart';
 import '../core/tema.dart';
 import '../core/yerel.dart';
 import '../crossings/gecit.dart';
+import '../data/edge_grup.dart';
 import '../data/sunucu.dart';
 import '../group/grup.dart';
 import '../privacy/gizlilik.dart';
