@@ -138,6 +138,7 @@ jobs:
         env:
           SB_URL: ${{ secrets.SUPABASE_URL || vars.SUPABASE_URL }}
           SB_KEY: ${{ secrets.SUPABASE_ANON_KEY || vars.SUPABASE_ANON_KEY }}
+          CF_URL: ${{ vars.CLOUDFLARE_API_URL || secrets.CLOUDFLARE_API_URL }}
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -147,7 +148,12 @@ jobs:
             echo '::error::SUPABASE_URL veya SUPABASE_ANON_KEY boş.'
             exit 1
           fi
+          CF_URL="$(printf '%s' "$CF_URL" | tr -d '[:space:]')"
+          if [[ "$CF_URL" != https://* ]]; then
+            echo '::warning::CLOUDFLARE_API_URL boş veya https değil: grup konumu yalnız Supabase üzerinden çalışacak.'
+          fi
           flutter build apk --release \
+            --dart-define=CLOUDFLARE_API_URL="$CF_URL" \
             --dart-define=SUPABASE_URL="$SB_URL" \
             --dart-define=SUPABASE_ANON_KEY="$SB_KEY"
 
