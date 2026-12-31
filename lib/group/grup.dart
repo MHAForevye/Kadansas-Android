@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:maplibre_gl/maplibre_gl.dart';
 
 import '../core/depo.dart';
@@ -65,11 +67,21 @@ Future<void> konumGonder(String grup, LatLng p) async {
   await sunucu.rpc('konum_gonder', {'p_id': grup, 'p_lat': p.latitude, 'p_lon': p.longitude});
 }
 
+/// Konum iki yerden de silinir: yedek yoldan Supabase'e yazılmış eski bir
+/// nokta molada ya da ev yakınında görünür kalmasın.
 Future<void> konumSil(String grup) async {
+  Object? edgeHatasi;
   if (cloudflareGrup.hazir) {
-    try { await cloudflareGrup.konumSil(grup); return; } catch (_) {}
+    try {
+      await cloudflareGrup.konumSil(grup);
+    } on CloudflareHata catch (e) {
+      if (e.durum != 403) edgeHatasi = e; // 403: grup bitti, silinecek konum yok
+    } catch (e) {
+      edgeHatasi = e;
+    }
   }
   await sunucu.rpc('konum_sil', {'p_id': grup});
+  if (edgeHatasi != null) throw edgeHatasi;
 }
 
 Uye _uye(Map u) => Uye(
@@ -93,40 +105,75 @@ Future<List<Uye>> grupUyeleri(String grup) async {
   return [for (final u in l) _uye(Map<String, dynamic>.from(u as Map))];
 }
 
-Stream<List<Uye>> grupCanliBaglan(String grup, {void Function(bool)? durum}) async* {
-  if (!cloudflareGrup.hazir) return;
+Stream<List<Uye>> grupCanliBaglan(String grup, {void Function(bool)? durum}) {
+  late final StreamController<List<Uye>> akis;
+  StreamSubscription<Map<String, dynamic>>? abone;
+  Timer? tazele;
+  var bagli = false;
   final state = <String, Map<String, dynamic>>{};
-  await for (final event in cloudflareGrup.canliAkis(grup)) {
+
+  // Konumun yaşı her yayında yeniden hesaplanır; yoksa eski nokta taze görünür.
+  void yayinla() {
+    final simdi = DateTime.now();
+    akis.add([
+      for (final m in state.values)
+        _uye({
+          ...m,
+          'yas': m['alindi'] is DateTime ? simdi.difference(m['alindi'] as DateTime).inSeconds : 0,
+        })
+    ]);
+  }
+
+  void isle(Map row) {
+    final id = row['user_id'];
+    if (id is! String) return;
+    final member = state.putIfAbsent(id, () => {'user_id': id, 'ad': 'Sürücü'});
+    member.addAll(Map<String, dynamic>.from(row));
+    member['alindi'] = DateTime.now().subtract(Duration(seconds: ((row['yas'] ?? 0) as num).toInt()));
+  }
+
+  void olay(Map<String, dynamic> event) {
     final type = event['type'];
-    if (type == 'status') { durum?.call(event['connected'] == true); continue; }
+    if (type == 'status') {
+      bagli = event['connected'] == true;
+      durum?.call(bagli);
+      return;
+    }
     if (type == 'snapshot' && event['members'] is List) {
       state.clear();
-      for (final row in (event['members'] as List).whereType<Map>()) {
-        final m = Map<String, dynamic>.from(row);
-        if (m['user_id'] is String) state[m['user_id'] as String] = m;
-      }
-    } else if (type == 'location' && event['user_id'] is String) {
-      final id = event['user_id'] as String;
-      final member = state.putIfAbsent(id, () => {'user_id': id, 'ad': 'Sürücü'});
-      member['lat'] = event['lat']; member['lon'] = event['lon'];
-      member['updated_at'] = event['updated_at']; member['yas'] = 0;
+      (event['members'] as List).whereType<Map>().forEach(isle);
     } else if (type == 'locations' && event['locations'] is List) {
-      for (final row in (event['locations'] as List).whereType<Map>()) {
-        final update = Map<String, dynamic>.from(row);
-        final id = update['user_id'];
-        if (id is! String) continue;
-        final member = state.putIfAbsent(id, () => {'user_id': id, 'ad': 'Sürücü'});
-        member['lat'] = update['lat']; member['lon'] = update['lon'];
-        member['updated_at'] = update['updated_at']; member['yas'] = 0;
-      }
+      (event['locations'] as List).whereType<Map>().forEach(isle);
     } else if (type == 'location_removed' && event['user_id'] is String) {
       final member = state[event['user_id'] as String];
-      if (member != null) { member['lat'] = null; member['lon'] = null; member['yas'] = 0; }
+      if (member != null) {
+        member['lat'] = null;
+        member['lon'] = null;
+        member.remove('alindi');
+      }
+    } else {
+      return;
     }
-    if (type == 'snapshot' || type == 'location' || type == 'locations' || type == 'location_removed') {
-      yield state.values.map(_uye).toList();
-    }
+    yayinla();
   }
+
+  akis = StreamController<List<Uye>>(
+    onListen: () {
+      if (!cloudflareGrup.hazir) {
+        unawaited(akis.close());
+        return;
+      }
+      abone = cloudflareGrup.canliAkis(grup).listen(olay, onError: akis.addError);
+      tazele = Timer.periodic(const Duration(seconds: 15), (_) {
+        if (bagli && state.isNotEmpty) yayinla();
+      });
+    },
+    onCancel: () async {
+      tazele?.cancel();
+      await abone?.cancel();
+    },
+  );
+  return akis.stream;
 }
 
 Future<Map<String, dynamic>> grupMesajGonder(String grup, String metin) => cloudflareGrup.mesajGonder(grup, metin);

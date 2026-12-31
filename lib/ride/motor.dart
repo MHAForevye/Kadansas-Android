@@ -281,6 +281,8 @@ class SurusMotoru extends ChangeNotifier {
     await _grupCanliAbone?.cancel();
     _grupCanliAbone = null;
     _grupAkisiAktif = false;
+    // Ağ yavaşsa bile mola ekranda hemen görünsün.
+    notifyListeners();
     // Molada son GPS noktasını grupta canlıymış gibi göstermeye devam etme.
     final grupId = depo.oku('grup_id');
     if (grupId != null && sunucu.hazir) {

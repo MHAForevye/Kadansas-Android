@@ -14,6 +14,11 @@ class _GrupBileti {
   const _GrupBileti(this.token, this.expiresAt, this.members);
 }
 
+class CloudflareHata extends Hata {
+  final int durum;
+  const CloudflareHata(this.durum, String yazi) : super(yazi);
+}
+
 /// Cloudflare canlı grup iletişimi. Supabase kimlik ve üyelik kaynağı olmaya devam eder.
 class CloudflareGrup {
   static const apiUrl = String.fromEnvironment('CLOUDFLARE_API_URL');
@@ -23,6 +28,7 @@ class CloudflareGrup {
   final Map<String, Future<_GrupBileti>> _bekleyenBiletler = {};
   final http.Client _http = http.Client();
   final Map<String, WebSocket> _sockets = {};
+  final Map<String, Set<Future<void> Function()>> _akislar = {};
 
   Uri _uri(String grup, String eylem, [Map<String, String>? query]) {
     final base = apiUrl.replaceFirst(RegExp(r'/+$'), '');
@@ -34,7 +40,8 @@ class CloudflareGrup {
     try { data = jsonDecode(utf8.decode(response.bodyBytes)); } catch (_) { data = null; }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       final reason = data is Map ? (data['error'] ?? data['message']) : null;
-      throw Hata('Cloudflare grup servisi (${response.statusCode}): ${reason ?? 'İstek tamamlanamadı.'}');
+      throw CloudflareHata(response.statusCode,
+          'Cloudflare grup servisi (${response.statusCode}): ${reason ?? 'İstek tamamlanamadı.'}');
     }
     if (data is! Map<String, dynamic>) throw const Hata('Cloudflare geçersiz yanıt döndürdü.');
     return data;
@@ -67,24 +74,35 @@ class CloudflareGrup {
     final members = rows is List
         ? rows.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
         : <Map<String, dynamic>>[];
-    final value = _GrupBileti(token, expiry.toInt(), members);
+    // Telefon saati yanlış olsa da süre doğru hesaplansın.
+    final sure = data['expires_in'];
+    final bitis = sure is num
+        ? DateTime.now().millisecondsSinceEpoch ~/ 1000 + sure.toInt()
+        : expiry.toInt();
+    final value = _GrupBileti(token, bitis, members);
     _biletler[grup] = value;
     return value;
   }
 
-  Future<Map<String, String>> _headers(String grup) async => {
-    'Authorization': 'Bearer ${(await _bilet(grup)).token}',
-    'Content-Type': 'application/json',
-  };
+  /// Biletli istek; bilet reddedilirse (401) bir kez yenileyip tekrar dener.
+  Future<http.Response> _istek(
+    String grup,
+    Future<http.Response> Function(Map<String, String> headers) gonder, {
+    Duration sure = const Duration(seconds: 12),
+  }) async {
+    Future<http.Response> dene(_GrupBileti t) => gonder({
+          'Authorization': 'Bearer ${t.token}',
+          'Content-Type': 'application/json',
+        }).timeout(sure);
+    final response = await dene(await _bilet(grup));
+    if (response.statusCode != 401) return response;
+    return dene(await _bilet(grup, yenile: true));
+  }
 
   Future<List<Map<String, dynamic>>> uyeler(String grup) async {
-    final ticket = await _bilet(grup);
-    final response = await _http.get(_uri(grup, 'snapshot'), headers: {
-      'Authorization': 'Bearer ${ticket.token}',
-    }).timeout(const Duration(seconds: 12));
-    final data = _json(response);
+    final data = _json(await _istek(grup, (h) => _http.get(_uri(grup, 'snapshot'), headers: h)));
     final rows = data['members'];
-    if (rows is! List) return ticket.members;
+    if (rows is! List) throw const Hata('Cloudflare üye listesi okunamadı.');
     return rows.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
   }
 
@@ -98,107 +116,153 @@ class CloudflareGrup {
         // If the existing socket is closing, fall back to the HTTPS endpoint.
       }
     }
-    Future<http.Response> send(_GrupBileti t) => _http.post(
-      _uri(grup, 'location'),
-      headers: {'Authorization': 'Bearer ${t.token}', 'Content-Type': 'application/json'},
-      body: jsonEncode({'lat': lat, 'lon': lon}),
-    ).timeout(const Duration(seconds: 12));
-    var ticket = await _bilet(grup);
-    var response = await send(ticket);
-    if (response.statusCode == 401) {
-      ticket = await _bilet(grup, yenile: true);
-      response = await send(ticket);
-    }
-    _json(response);
+    _json(await _istek(grup, (h) => _http.post(
+      _uri(grup, 'location'), headers: h, body: jsonEncode({'lat': lat, 'lon': lon}),
+    )));
   }
 
   Future<void> konumSil(String grup) async {
-    final response = await _http.delete(_uri(grup, 'location'), headers: await _headers(grup))
-        .timeout(const Duration(seconds: 12));
-    _json(response);
+    _json(await _istek(grup, (h) => _http.delete(_uri(grup, 'location'), headers: h)));
   }
 
   /// Canlı snapshot/delta akışı. Bağlantı kesilirse otomatik yeniden bağlanır.
-  Stream<Map<String, dynamic>> canliAkis(String grup) async* {
-    if (!hazir) return;
-    var backoffSeconds = 2;
-    while (true) {
-      WebSocket? socket;
-      var connected = false;
-      try {
-        final ticket = await _bilet(grup);
-        final uri = _uri(grup, 'connect').replace(scheme: 'wss');
-        socket = await WebSocket.connect(uri.toString(), headers: {
-          'Authorization': 'Bearer ${ticket.token}',
-        }).timeout(const Duration(seconds: 15));
-        connected = true;
-        _sockets[grup] = socket;
-        backoffSeconds = 2;
-        // Native WebSocket ping frames keep the connection alive without
-        // generating application-level chat/location messages.
-        socket.pingInterval = const Duration(seconds: 45);
-        yield {'type': 'status', 'connected': true};
-        await for (final raw in socket) {
-          try {
-            final value = jsonDecode(raw is String ? raw : utf8.decode(raw as List<int>));
-            if (value is Map) yield Map<String, dynamic>.from(value);
-          } catch (_) {}
-        }
-      } catch (_) {
-        yield {'type': 'status', 'connected': false};
-      } finally {
-        if (socket != null && identical(_sockets[grup], socket)) _sockets.remove(grup);
-        try { await socket?.close(); } catch (_) {}
-      }
-      await Future<void>.delayed(Duration(seconds: backoffSeconds));
-      if (!connected) backoffSeconds = (backoffSeconds * 2).clamp(2, 30).toInt();
+  ///
+  /// `async*` kullanılmaz: orada `cancel()` yeni bir mesaj gelene kadar
+  /// tamamlanmaz ve mola işlemi yarıda takılır.
+  Stream<Map<String, dynamic>> canliAkis(String grup) {
+    late final StreamController<Map<String, dynamic>> akis;
+    var iptal = false;
+    WebSocket? socket;
+    Timer? bekleme;
+    Completer<void>? uyan;
+
+    void bildir(Map<String, dynamic> olay) {
+      if (!iptal) akis.add(olay);
     }
+
+    void birak(WebSocket s) {
+      if (identical(_sockets[grup], s)) _sockets.remove(grup);
+      unawaited(s.close().then<void>((_) {}, onError: (_) {}));
+    }
+
+    Future<void> durdur() async {
+      if (iptal) return;
+      iptal = true;
+      bekleme?.cancel();
+      if (uyan?.isCompleted == false) uyan!.complete();
+      final s = socket;
+      if (s != null) birak(s);
+    }
+
+    Future<void> dongu() async {
+      var saniye = 2;
+      while (!iptal) {
+        var baglandi = false;
+        try {
+          final ticket = await _bilet(grup);
+          if (iptal) break;
+          final uri = _uri(grup, 'connect').replace(scheme: apiUrl.startsWith('https') ? 'wss' : 'ws');
+          final baglanti = WebSocket.connect(uri.toString(), headers: {
+            'Authorization': 'Bearer ${ticket.token}',
+          });
+          final s = await baglanti.timeout(const Duration(seconds: 15), onTimeout: () {
+            // Geç açılan bağlantı arkada açık kalmasın.
+            unawaited(baglanti.then<void>((w) => w.close(), onError: (_) {}));
+            throw TimeoutException('WebSocket');
+          });
+          socket = s;
+          if (iptal) {
+            birak(s);
+            break;
+          }
+          baglandi = true;
+          _sockets[grup] = s;
+          saniye = 2;
+          // Native WebSocket ping frames keep the connection alive without
+          // generating application-level chat/location messages.
+          s.pingInterval = const Duration(seconds: 45);
+          bildir({'type': 'status', 'connected': true});
+          await for (final raw in s) {
+            if (iptal) break;
+            try {
+              final value = jsonDecode(raw is String ? raw : utf8.decode(raw as List<int>));
+              if (value is Map) bildir(Map<String, dynamic>.from(value));
+            } catch (_) {}
+          }
+          // Süre doldu ya da üyelik değişti: yeni bilet al.
+          if (s.closeCode == 4001 || s.closeCode == 4003) _biletler.remove(grup);
+        } catch (_) {
+          if (!baglandi) _biletler.remove(grup);
+        } finally {
+          final s = socket;
+          socket = null;
+          if (s != null) birak(s);
+        }
+        if (iptal) break;
+        bildir({'type': 'status', 'connected': false});
+        uyan = Completer<void>();
+        bekleme = Timer(Duration(seconds: saniye), () => uyan!.complete());
+        await uyan!.future;
+        if (!baglandi) saniye = (saniye * 2).clamp(2, 30).toInt();
+      }
+    }
+
+    akis = StreamController<Map<String, dynamic>>(
+      onListen: () {
+        if (!hazir) {
+          unawaited(akis.close());
+          return;
+        }
+        (_akislar[grup] ??= {}).add(durdur);
+        unawaited(dongu());
+      },
+      onCancel: () {
+        _akislar[grup]?.remove(durdur);
+        return durdur();
+      },
+    );
+    return akis.stream;
   }
 
-  Future<Map<String, dynamic>> mesajGonder(String grup, String text) async {
-    final response = await _http.post(_uri(grup, 'messages'),
-      headers: await _headers(grup), body: jsonEncode({'text': text}),
-    ).timeout(const Duration(seconds: 15));
-    return _json(response);
-  }
+  Future<Map<String, dynamic>> mesajGonder(String grup, String text) async =>
+      _json(await _istek(grup, (h) => _http.post(
+            _uri(grup, 'messages'), headers: h, body: jsonEncode({'text': text}),
+          ), sure: const Duration(seconds: 15)));
 
   Future<List<Map<String, dynamic>>> mesajlariAl(String grup, {int limit = 30, int? before}) async {
     final query = <String, String>{'limit': '${limit.clamp(1, 50)}'};
     if (before != null) query['before'] = '$before';
-    final response = await _http.get(_uri(grup, 'messages', query), headers: await _headers(grup))
-        .timeout(const Duration(seconds: 15));
-    final data = _json(response);
+    final data = _json(await _istek(grup, (h) => _http.get(_uri(grup, 'messages', query), headers: h),
+        sure: const Duration(seconds: 15)));
     final rows = data['messages'];
     return rows is List ? rows.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList() : [];
   }
 
   Future<void> izYukle(String grup, String izId, List<int> bytes, {String contentType = 'application/gpx+xml'}) async {
-    final response = await _http.put(_uri(grup, 'traces/$izId'),
-      headers: {'Authorization': 'Bearer ${(await _bilet(grup)).token}', 'Content-Type': contentType},
-      body: bytes,
-    ).timeout(const Duration(seconds: 30));
-    _json(response);
+    _json(await _istek(grup, (h) => _http.put(_uri(grup, 'traces/$izId'),
+          headers: {...h, 'Content-Type': contentType}, body: bytes,
+        ), sure: const Duration(seconds: 30)));
   }
 
   Future<void> gruptanAyril(String grup) async {
-    final response = await _http.post(_uri(grup, 'leave'), headers: await _headers(grup), body: '{}')
-        .timeout(const Duration(seconds: 12));
-    _json(response);
-    _biletler.remove(grup);
-    _bekleyenBiletler.remove(grup);
+    // Önce canlı akışı kapat; yoksa yeniden bağlanıp üyeyi geri ekleyebilir.
+    for (final durdur in [...?_akislar.remove(grup)]) {
+      await durdur();
+    }
+    _json(await _istek(grup, (h) => _http.post(_uri(grup, 'leave'), headers: h, body: '{}')));
+    await biletTemizle(grup);
   }
 
   Future<List<Map<String, dynamic>>> izleriAl(String grup) async {
-    final response = await _http.get(_uri(grup, 'traces'), headers: await _headers(grup))
-        .timeout(const Duration(seconds: 15));
-    final data = _json(response);
+    final data = _json(await _istek(grup, (h) => _http.get(_uri(grup, 'traces'), headers: h),
+        sure: const Duration(seconds: 15)));
     final rows = data['traces'];
     return rows is List ? rows.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList() : [];
   }
 
   Future<List<int>> izIndir(String grup, String izId) async {
-    final response = await _http.get(_uri(grup, 'traces/$izId'), headers: await _headers(grup))
-        .timeout(const Duration(seconds: 30));
+    final response = await _istek(grup, (h) => _http.get(_uri(grup, 'traces/$izId'), headers: h),
+        sure: const Duration(seconds: 30));
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw Hata('Sürüş izi indirilemedi (${response.statusCode}).');
     }
