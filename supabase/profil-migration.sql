@@ -40,7 +40,7 @@ alter table public.user_profiles add constraint user_profiles_avatar_len
   check (avatar is null or char_length(avatar) <= 80000);
 alter table public.user_profiles drop constraint if exists user_profiles_frame_ids;
 alter table public.user_profiles add constraint user_profiles_frame_ids
-  check (frame is null or frame in ('yok', 'yol', 'ramazan', 'karbon', 'obsidyen'));
+  check (frame is null or frame in ('yok', 'yol', 'ramazan', 'karbon', 'obsidyen', 'yilbasi'));
 create unique index if not exists user_profiles_username_uidx
   on public.user_profiles (lower(username));
 

@@ -175,7 +175,7 @@ class Sosyal {
   static Future<void> _yayinla({String? ad, String? kadi, String? bio}) async {
     final k = kadi ?? ProfilVeri.kullaniciAdi;
     final b = bio ?? ProfilVeri.biyografi;
-    await sunucu.ustYaz('user_profiles', 'id', {
+    final Map<String, dynamic> satir = {
       'id': sunucu.kimlik,
       'display_name': ad ?? depo.ad,
       'updated_at': DateTime.now().toUtc().toIso8601String(),
@@ -185,7 +185,14 @@ class Sosyal {
         'avatar': ProfilVeri.avatar.isEmpty ? null : ProfilVeri.avatar,
         'frame': ProfilVeri.cerceve,
       },
-    });
+    };
+    try {
+      await sunucu.ustYaz('user_profiles', 'id', satir);
+    } on Hata catch (e) {
+      // Güncellenmemiş SQL 'yilbasi' rozetini tanımaz; profilin kalanı yine gitsin.
+      if (!e.yazi.contains('user_profiles_frame_ids')) rethrow;
+      await sunucu.ustYaz('user_profiles', 'id', {...satir, 'frame': 'yok'});
+    }
   }
 
   /// Fotoğraf/çerçeve değişiminden sonra; olmazsa sonraki eşitlemede gider.
