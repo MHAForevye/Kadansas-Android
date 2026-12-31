@@ -5,7 +5,7 @@ Kadansas, bisiklet sürüşü için GPS takibi, rota oluşturma, sesli yönlendi
 ## Uygulama kimliği
 
 Android paket adı CI'da `ANDROID_PACKAGE_NAME` deposu değişkeninden alınır; varsayılan `io.github.kadansas.app` değeridir. Paket adı değişince eski paket kimliğiyle kurulu uygulamanın üzerine güncellenemez; sürüş/rota dosyalarını önce yedekle. Telefonda görünen ad Kadansas'tır...
-
+.............
 ## APK indirme
 
 Her `push` işleminde GitHub Actions içinde **Kadansas APK** iş akışı çalışır.
