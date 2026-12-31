@@ -190,6 +190,31 @@ class _AnaState extends State<Ana> {
     }
   }
 
+  /// Yılbaşında ve Ramazanda ücretsiz hediye; bir kez verilir, kalıcıdır.
+  Future<void> _hediyeVer() async {
+    final gun = await yerel('ozelGun'); // 'yilbasi', 'ramazan' ya da ''
+    if (gun == null || gun.isEmpty || depo.oku('hediye_$gun') == '1') return;
+    // Sürüş sırasında araya girme; sonraki açılışta verilir.
+    if (!mounted || aktifSurus.value != null || SurusEkrani.ekranda) return;
+    await depo.yaz('hediye_$gun', '1');
+    if (!mounted) return;
+    await showDialog<void>(
+        context: context,
+        builder: (c) => AlertDialog(
+              title: Text(gun == 'yilbasi'
+                  ? 'Mutlu yıllar! Hediyen hazır'
+                  : 'Hayırlı Ramazanlar! Hediyen hazır'),
+              content: Text(
+                  '${gun == 'yilbasi' ? 'Yılbaşı rozeti' : 'Ramazan çerçevesi'} artık senin. '
+                  'Profil > Profil çerçevesi bölümünden takabilirsin.'),
+              actions: [
+                FilledButton(
+                    onPressed: () => Navigator.pop(c),
+                    child: const Text('Tamam')),
+              ],
+            ));
+  }
+
   @override
   void dispose() {
     _yasam.dispose();
@@ -200,10 +225,14 @@ class _AnaState extends State<Ana> {
   void initState() {
     super.initState();
     // Widget/bildirim hedefi ve yarım sürüş durumu yenilenir.
-    _yasam = AppLifecycleListener(onResume: () { _widgetAc(); });
+    _yasam = AppLifecycleListener(onResume: () async {
+      await _widgetAc();
+      await _hediyeVer();
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await yerel('yenile');
-      _widgetAc();
+      await _widgetAc();
+      await _hediyeVer();
       if (sunucu.hazir && sunucu.hesapEpostasi != null &&
           depo.oku('yenileme') != null) {
         try { await sunucu.surusYedekleriniEsitle(); } catch (_) {}

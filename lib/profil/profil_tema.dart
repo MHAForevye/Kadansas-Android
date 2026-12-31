@@ -158,8 +158,9 @@ class ProfilFoto extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final gorsel = cerceveBul(cerceve).gorsel;
-    final ic = gorsel == null ? boyut : boyut * 0.76;
+    final c = cerceveBul(cerceve);
+    final gorsel = c.gorsel;
+    final ic = gorsel == null || c.rozet ? boyut : boyut * 0.76;
     final temiz = ad.trim();
     var harf = temiz.isEmpty ? '?' : String.fromCharCode(temiz.runes.first);
     harf = harf == 'i' ? 'İ' : harf.toUpperCase();
@@ -190,8 +191,14 @@ class ProfilFoto extends StatelessWidget {
                     errorBuilder: (_, __, ___) => yedek),
           ),
         ),
-        if (gorsel != null)
+        if (gorsel != null && !c.rozet)
           Image.asset(gorsel, width: boyut, height: boyut),
+        if (gorsel != null && c.rozet)
+          Positioned(
+              right: 0,
+              bottom: 0,
+              child: Image.asset(gorsel,
+                  width: boyut * 0.4, height: boyut * 0.4)),
       ]),
     );
   }

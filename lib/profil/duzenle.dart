@@ -243,6 +243,10 @@ class _CerceveEkraniState extends State<CerceveEkrani> {
   String _secili = ProfilVeri.cerceve;
   double? _toplam;
 
+  // Zaten takılı hediye çerçevesi (eski sürümden Ramazan) açık kalır.
+  bool _acik(Cerceve c, double toplam) => c.acik(toplam,
+      alindi: depo.oku('hediye_${c.id}') == '1' || ProfilVeri.cerceve == c.id);
+
   @override
   void initState() {
     super.initState();
@@ -269,12 +273,12 @@ class _CerceveEkraniState extends State<CerceveEkrani> {
               const SizedBox(height: 16),
               for (final c in cerceveler)
                 PKart(
-                  onTap: c.acik(toplam)
+                  onTap: _acik(c, toplam)
                       ? () => setState(() => _secili = c.id)
                       : null,
                   child: Row(children: [
                     Opacity(
-                      opacity: c.acik(toplam) ? 1 : 0.4,
+                      opacity: _acik(c, toplam) ? 1 : 0.4,
                       child: ProfilFoto(ad: depo.ad, cerceve: c.id, boyut: 52),
                     ),
                     const SizedBox(width: 12),
@@ -291,7 +295,7 @@ class _CerceveEkraniState extends State<CerceveEkrani> {
                           ]),
                     ),
                     Icon(
-                        !c.acik(toplam)
+                        !_acik(c, toplam)
                             ? Icons.lock_outline
                             : _secili == c.id
                                 ? Icons.check_circle
@@ -302,6 +306,8 @@ class _CerceveEkraniState extends State<CerceveEkrani> {
               const SizedBox(height: 8),
               FilledButton(
                 onPressed: () async {
+                  final eski = cerceveBul(ProfilVeri.cerceve);
+                  if (eski.hediye) await depo.yaz('hediye_${eski.id}', '1');
                   await depo.yaz('profil_cerceve', _secili);
                   unawaited(Sosyal.gorunumuYayinla());
                   if (context.mounted) Navigator.pop(context);

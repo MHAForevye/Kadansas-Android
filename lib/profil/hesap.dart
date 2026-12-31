@@ -308,11 +308,15 @@ String tarihYazisi(DateTime t, {DateTime? simdi}) {
 
 // ---- profil çerçeveleri ----
 class Cerceve {
-  const Cerceve(this.id, this.ad, this.gorsel, this.kosul, this.gerekenMesafe);
+  const Cerceve(this.id, this.ad, this.gorsel, this.kosul, this.gerekenMesafe,
+      {this.hediye = false, this.rozet = false});
   final String id, ad, kosul;
+  final bool hediye; // özel günde kazanılır, sonra kalıcıdır
+  final bool rozet; // çerçeve yerine köşede küçük rozet
   final String? gorsel;
   final double gerekenMesafe; // toplam metre
-  bool acik(double toplamMesafe) => toplamMesafe >= gerekenMesafe;
+  bool acik(double toplamMesafe, {bool alindi = false}) =>
+      hediye ? alindi : toplamMesafe >= gerekenMesafe;
 }
 
 const cerceveler = [
@@ -320,7 +324,11 @@ const cerceveler = [
   Cerceve('yol', 'Yol', 'assets/hediyeler/starter_profile_frame_01.png',
       'Herkese açık', 0),
   Cerceve('ramazan', 'Ramazan', 'assets/hediyeler/free_ramazan_frame_01.png',
-      'Ramazan koleksiyonu', 0),
+      'Ramazan hediyesi: Ramazan ayında uygulamayı aç', 0,
+      hediye: true),
+  Cerceve('yilbasi', 'Yılbaşı', 'assets/hediyeler/free_newyear_badge_01.png',
+      'Yılbaşı hediyesi: 31 Aralık – 2 Ocak arasında uygulamayı aç', 0,
+      hediye: true, rozet: true),
   Cerceve('karbon', 'Karbon', 'assets/hediyeler/middle_profile_frame_01.png',
       'Toplam 100 km ile açılır', 100000),
   Cerceve('obsidyen', 'Obsidyen',

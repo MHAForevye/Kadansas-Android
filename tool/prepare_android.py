@@ -14,6 +14,30 @@ KOTLIN_VERSION = '2.4.10'
 WIDGETS = [('HizliWidget', 'Kadansas: Hızlı sürüş'), ('CanliWidget', 'Kadansas: Canlı sürüş'), ('IstatistikWidget', 'Kadansas: İstatistik'), ('HedefWidget', 'Kadansas: Haftalık hedef')]
 
 
+# (alias adı, simge, ilk kurulumda açık mı) — hangisinin ne zaman açılacağı Ikon.kt içinde.
+IKONLAR = [('IkonKrem', 'ic_launcher', 'true'), ('IkonLacivert', 'ic_lacivert', 'false'), ('IkonYesil', 'ic_yesil', 'false')]
+
+
+def add_icon_aliases(text: str) -> str:
+    """Başlatıcı simgesini MainActivity'den alıp değiştirilebilir alias'lara taşır."""
+    if '.IkonKrem' in text:
+        return text
+    text, count = re.subn(
+        r'\s*<intent-filter>\s*<action android:name="android\.intent\.action\.MAIN"\s*/>\s*'
+        r'<category android:name="android\.intent\.category\.LAUNCHER"\s*/>\s*</intent-filter>',
+        '', text)
+    if count != 1:
+        fail('Manifest içinde MAIN/LAUNCHER intent-filter bulunamadı.')
+    aliases = ''.join(
+        f'\n        <activity-alias android:name=".{ad}" android:targetActivity=".MainActivity" '
+        f'android:icon="@mipmap/{simge}" android:enabled="{acik}" android:exported="true">'
+        '<intent-filter><action android:name="android.intent.action.MAIN"/>'
+        '<category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity-alias>'
+        for ad, simge, acik in IKONLAR)
+    end = text.index('</activity>') + len('</activity>')
+    return text[:end] + aliases + text[end:]
+
+
 def fail(message: str) -> None:
     print(f'HATA: {message}', file=sys.stderr)
     raise SystemExit(1)
@@ -137,6 +161,8 @@ def main() -> None:
             '</intent-filter>'
         )
         text = text[:close] + callback + text[close:]
+
+    text = add_icon_aliases(text)
 
     MANIFEST.write_text(text, encoding='utf-8')
 
